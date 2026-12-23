@@ -5,8 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>SupEggs</title>
 <meta name="description" content="Peel the foil, bite the chocolate, meet who is inside.">
-<meta name="theme-color" content="#E6F6F2" media="(prefers-color-scheme: light)">
-<meta name="theme-color" content="#0E2026" media="(prefers-color-scheme: dark)">
+<meta name="theme-color" content="#4A261A">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/maskable-512.png">
@@ -16,14 +15,15 @@
 <div class="wrap">
   <header class="top">
     <a class="brand" href="#top" aria-label="SupEggs">
-      <svg viewBox="0 0 40 50" aria-hidden="true" focusable="false"><path d="M20 3C31 3 38 19 38 31c0 11-8 16-18 16S2 42 2 31C2 19 9 3 20 3Z" fill="#FF5A4E" stroke="#12313A" stroke-width="3"/><path d="M5 30l7-5 7 5 7-5 7 5" fill="none" stroke="#FFC93C" stroke-width="4" stroke-linejoin="round"/></svg>
+      <svg viewBox="0 0 40 50" aria-hidden="true" focusable="false"><path d="M20 3C31 3 38 19 38 31c0 11-8 16-18 16S2 42 2 31C2 19 9 3 20 3Z" fill="#FF5A4E" stroke="#3A1C12" stroke-width="3"/><path d="M5 30l7-5 7 5 7-5 7 5" fill="none" stroke="#FFC93C" stroke-width="4" stroke-linejoin="round"/></svg>
       <span>SupEggs</span>
     </a>
     <div class="top-r">
       <span class="purse" id="purseK"></span>
       <span class="purse" id="purseG"></span>
+      <button class="btn quiet" id="skipBtn2" type="button" hidden>Skip intro</button>
       <button class="btn quiet" id="installBtn" type="button" hidden>Install</button>
-      <button class="btn quiet" id="soundBtn" type="button" aria-pressed="true">Sound on</button>
+      <button class="btn quiet icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sound" title="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/><g id="sndOn"><path d="M15.500 9.500a4 4 0 0 1 0 5M18 7a7.500 7.500 0 0 1 0 10"/></g><g id="sndOff" hidden><path d="M16 9.500l5 5M21 9.500l-5 5"/></g></svg></button>
     </div>
   </header>
 
@@ -40,22 +40,22 @@
       <div class="mouth" id="mouth" hidden aria-hidden="true">
         <svg viewBox="0 0 200 170" focusable="false">
           <g id="jawBot">
-            <path d="M12 92 C12 142 52 162 100 162 C148 162 188 142 188 92 Z" fill="#FF5A4E" stroke="#12313A" stroke-width="7" stroke-linejoin="round"/>
-            <path d="M52 140 C70 124 130 124 148 140 C130 154 70 154 52 140Z" fill="#FF8A80" stroke="#12313A" stroke-width="5"/>
-            <g fill="#fff" stroke="#12313A" stroke-width="5" stroke-linejoin="round">
+            <path d="M12 92 C12 142 52 162 100 162 C148 162 188 142 188 92 Z" fill="#FF5A4E" stroke="#3A1C12" stroke-width="7" stroke-linejoin="round"/>
+            <path d="M52 140 C70 124 130 124 148 140 C130 154 70 154 52 140Z" fill="#FF8A80" stroke="#3A1C12" stroke-width="5"/>
+            <g fill="#fff" stroke="#3A1C12" stroke-width="5" stroke-linejoin="round">
               <rect x="28" y="64" width="34" height="28" rx="8"/><rect x="66" y="64" width="34" height="28" rx="8"/><rect x="104" y="64" width="34" height="28" rx="8"/><rect x="142" y="64" width="30" height="28" rx="8"/>
             </g>
           </g>
           <g id="jawTop">
-            <path d="M12 80 C12 30 52 8 100 8 C148 8 188 30 188 80 Z" fill="#FF5A4E" stroke="#12313A" stroke-width="7" stroke-linejoin="round"/>
-            <g fill="#fff" stroke="#12313A" stroke-width="5" stroke-linejoin="round">
+            <path d="M12 80 C12 30 52 8 100 8 C148 8 188 30 188 80 Z" fill="#FF5A4E" stroke="#3A1C12" stroke-width="7" stroke-linejoin="round"/>
+            <g fill="#fff" stroke="#3A1C12" stroke-width="5" stroke-linejoin="round">
               <rect x="28" y="58" width="34" height="28" rx="8"/><rect x="66" y="58" width="34" height="28" rx="8"/><rect x="104" y="58" width="34" height="28" rx="8"/><rect x="142" y="58" width="30" height="28" rx="8"/>
             </g>
           </g>
         </svg>
       </div>
       <div class="empty" id="empty" hidden role="status">
-        <b>No eggs left</b>
+        <b>Your nest is empty</b>
         <span id="emptySub"></span>
       </div>
       <div class="hint" id="hint" aria-live="polite"></div>
@@ -66,34 +66,69 @@
           <div class="reveal-row"><b id="rvName"></b><span class="pill" id="rvPill"></span><span class="pill new" id="rvNew">New</span></div>
           <span id="rvLore"></span>
         </div>
+        <div class="reveal-btns"><button class="btn" id="lvBtn" type="button" hidden></button><button class="btn" id="shareBtn" type="button">Share</button></div>
       </div>
       <button class="btn primary close" id="closeBtn" type="button" hidden>Close</button>
+      <div class="bubble" id="bubble" role="status" hidden></div>
+      <div id="cafeHud" hidden><button class="btn primary" id="tillBtn" type="button"></button></div>
+      <div class="guide" id="guide" role="status" hidden><b id="guideT"></b><p id="guideP"></p><button class="btn primary" id="guideBtn" type="button"></button></div>
       <div class="flash" id="flash"></div>
       <p class="loading" id="loading">Getting your eggs ready</p>
     </section>
 
     <div class="side">
       <nav class="tabs" id="tabs" aria-label="Sections">
-        <button type="button" data-tab="eggs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c4.6 0 7.5 6.300 7.500 11 0 5-3.400 8-7.500 8s-7.500-3-7.500-8c0-4.700 2.900-11 7.500-11Z"/><path d="M5 14l3.500-2.500L12 14l3.500-2.500L19 14"/></svg>Eggs</button>
+        <button type="button" data-tab="cafe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11.500h1.500a2.500 2.500 0 0 1 0 5H17M8 3.500c-1 1.200 1 2 0 3.500M12.500 3.500c-1 1.200 1 2 0 3.500"/></svg>Café<i class="dot" id="cafeDot" hidden></i></button>
+        <button type="button" data-tab="eggs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c4.6 0 7.5 6.300 7.500 11 0 5-3.400 8-7.500 8s-7.500-3-7.500-8c0-4.700 2.900-11 7.500-11Z"/><path d="M5 14l3.500-2.500L12 14l3.500-2.500L19 14"/></svg>Nest</button>
         <button type="button" data-tab="play"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="6.500" width="19" height="12" rx="6"/><path d="M8 10v5M5.500 12.500h5"/><circle cx="16" cy="12.500" r="1.300"/></svg>Play</button>
         <button type="button" data-tab="shop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h16l-1.300 11H5.300Z"/><path d="M8.500 9.500V7a3.500 3.500 0 0 1 7 0v2.500"/></svg>Shop</button>
         <button type="button" data-tab="album"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2.500"/><path d="M10 5l.5-1.500 10 2.500-3.500 13.500-3-.700"/></svg>Album</button>
       </nav>
 
+      <div class="view" data-view="cafe" hidden>
+        <section class="panel" aria-labelledby="tillH">
+          <div class="panel-head"><h3 id="tillH">The till</h3><span class="pill" id="tillPill"></span></div>
+          <div class="clk-time till" id="tillN"></div>
+          <div class="bar" id="tillBar" aria-hidden="true"><i></i></div>
+          <p class="sub" id="tillWhy"></p>
+        </section>
+        <section class="panel" id="guestPanel" aria-labelledby="guestH" hidden>
+          <div class="panel-head"><h3 id="guestH">This week's guest</h3><span class="pill" id="guestPill"></span></div>
+          <div class="guest"><img id="guestPic" alt=""><p><b id="guestName"></b><span id="guestText"></span></p></div>
+          <button class="btn primary" id="guestBtn" type="button"></button>
+          <p class="sub" id="decoSub"></p>
+        </section>
+        <section class="panel" aria-labelledby="jobsH">
+          <h3 id="jobsH">Who works today</h3>
+          <ul class="jobs" id="jobs"></ul>
+          <button class="btn" id="bestBtn" type="button"></button>
+          <p class="sub" id="friendSub"></p>
+        </section>
+      </div>
+
       <div class="view" data-view="eggs">
         <section class="panel" aria-labelledby="clkH">
-          <div class="panel-head"><h3 id="clkH">Egg clock</h3><span class="pill ready" id="clkPill">Ready</span></div>
-          <div class="clk-time" id="clkTime" role="timer">Ready to open</div>
+          <div class="panel-head"><h3 id="clkH">Your nest</h3><span class="pill ready" id="clkPill"></span></div>
+          <div class="nest" id="nest" role="group" aria-label="Eggs in your nest"></div>
+          <div class="clk-time" id="clkTime" role="timer"></div>
           <p class="sub" id="clkWhy"></p>
           <div class="bar" id="clkBar" hidden aria-hidden="true"><i></i></div>
           <button class="btn primary" id="clkPlay" type="button" hidden></button>
           <dl class="clk-rows">
-            <div><dt>This session</dt><dd><span class="pips" id="clkSession" aria-hidden="true"><i></i><i></i><i></i></span><span id="clkSessionTxt"></span></dd></div>
-            <div><dt>Today</dt><dd><span class="pips days" id="clkDays" aria-hidden="true"></span><span id="clkDaysTxt"></span></dd></div>
+            <div><dt>Opened today</dt><dd><span class="pips days" id="clkDays" aria-hidden="true"></span><span id="clkDaysTxt"></span></dd></div>
           </dl>
         </section>
+        <section class="panel" aria-labelledby="todayH">
+          <h3 id="todayH">Today</h3>
+          <ol class="gifts" id="gifts" tabindex="0" aria-label="Daily gifts"></ol>
+          <button class="btn primary" id="giftBtn" type="button"></button>
+          <ul class="missions" id="missions" aria-label="Daily missions"></ul>
+          <p class="sub" id="missionSub"></p>
+          <p class="sub week" id="weekSub"></p>
+        </section>
         <section class="panel" aria-labelledby="trayH">
-          <h3 id="trayH">Your eggs</h3>
+          <h3 id="trayH">Your bag</h3>
+          <p class="sub" id="bagSub">Eggs from gifts, chests and the shop wait here.</p>
           <div class="tray" id="tray" role="group" aria-label="Eggs you own"></div>
           <p class="sub" id="prevSub"></p>
           <div class="tray" id="trayPrev" role="group" aria-label="Preview eggs"></div>
@@ -108,8 +143,8 @@
           </label>
           <p class="sub">Eggs you do not own can be opened for a look and are never saved. The tools below do change your saved game. They only work while no egg is being opened.</p>
           <div class="tools">
-            <button class="btn quiet" id="refillBtn" type="button" disabled>Refill starter eggs</button>
-            <button class="btn quiet" id="moneyBtn" type="button" disabled>Add 10,000 Kaudi and 50 Gems</button>
+            <button class="btn quiet" id="refillBtn" type="button" disabled>Fill the nest</button>
+            <button class="btn quiet" id="moneyBtn" type="button" disabled>Add 10,000 Kaudi and 100 Gems</button>
             <button class="btn quiet" id="skipBtn" type="button" disabled>Skip to 10 seconds left</button>
             <button class="btn quiet" id="day14Btn" type="button" disabled>Set today to 14 eggs</button>
             <button class="btn quiet" id="newDayBtn" type="button" disabled>Start a new day</button>
@@ -120,6 +155,11 @@
       </div>
 
       <div class="view" data-view="play" hidden>
+        <section class="panel" aria-labelledby="duelH">
+          <div class="panel-head"><h3 id="duelH">Card duels</h3><span class="pill" id="duelPill" hidden></span></div>
+          <p class="sub" id="duelWhy"></p>
+          <button class="btn primary" id="duelBtn" type="button"></button>
+        </section>
         <section class="panel" aria-labelledby="playH">
           <div class="panel-head"><h3 id="playH"></h3><span class="pill" id="playPill" hidden></span></div>
           <p class="sub" id="playWhy"></p>
@@ -132,18 +172,14 @@
         <section class="panel" aria-labelledby="shopH">
           <h3 id="shopH">Egg shop</h3>
           <div class="goods" id="goods"></div>
-        </section>
-        <section class="panel" aria-labelledby="rollH">
-          <h3 id="rollH">Chest roll</h3>
-          <p class="sub">Every chest holds one egg above Rare.</p>
-          <dl class="odds" id="odds"></dl>
-          <button class="btn primary" id="rollBtn" type="button"></button>
+          <button class="btn quiet" id="oddsBtn" type="button">See all chances</button>
         </section>
       </div>
 
       <div class="view" data-view="album" hidden>
         <section class="panel" aria-labelledby="foundH">
           <div class="panel-head"><h3 id="foundH">Album</h3><span class="pill" id="foundN"></span></div>
+          <p class="sub crumbs"><b id="crumbN"></b> Duplicates turn into crumbs. Tap a missing character to make it, or one you have to level it up.</p>
           <div id="album"></div>
         </section>
       </div>
@@ -155,7 +191,9 @@
 <script src="vendor/three.min.js"></script>
 <script src="js/config.js"></script>
 <script src="js/characters.js"></script>
+<script src="js/cafe.js"></script>
 <script src="js/minigames.js"></script>
+<script src="js/duel.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>
