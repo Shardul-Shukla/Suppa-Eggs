@@ -1,4 +1,4 @@
-/* Three mini games. Each one is run(host, ctx, done): draw into host, call done(true or false) once, return a stop function. */
+/* Five mini games. Each one is run(host, ctx, done): draw into host, call done(true or false) once, return a stop function. */
 (() => { 'use strict';
 const shuffle = a => { a = a.slice(); for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
@@ -149,7 +149,94 @@ function pattern(host, ctx, done) {
   grow(); return k.stop;
 }
 
+/* ---------- Bite the Beat: chocolates roll in on the beat, bite each one as it reaches the mouth ---------- */
+const INK = '#3A1C12', svg = (box, body) => '<svg viewBox="' + box + '" aria-hidden="true" focusable="false">' + body + '</svg>', S3 = ' stroke="' + INK + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
+const TRUFFLES = [['#7B4528', '#FFF1D6'], ['#F48FA0', '#FFFFFF'], ['#FFC93C', '#7B4528'], ['#5A2E1A', '#F48FA0']].map(([a, b]) => svg('0 0 48 48', '<circle cx="24" cy="25" r="19" fill="' + a + '"' + S3 + '/><path d="M10 21c5 6 8-3 14 2s9-4 14 1" fill="none" stroke="' + b + '" stroke-width="4" stroke-linecap="round"/><circle cx="17" cy="14" r="3" fill="#fff" opacity=".6"/>'));
+const TEETH = y => [22, 40, 58].map(x => '<rect x="' + x + '" y="' + y + '" width="17" height="13" rx="4" fill="#fff"' + S3 + '/>').join('');
+const JAWS = '<div class="bb-jaw t">' + svg('0 0 98 52', '<path d="M5 48C5 18 25 4 49 4s44 14 44 44Z" fill="#FF5A4E"' + S3 + '/>' + TEETH(37)) + '</div><div class="bb-jaw b">' + svg('0 0 98 52', '<path d="M5 4c0 30 20 44 44 44s44-14 44-44Z" fill="#FF5A4E"' + S3 + '/>' + TEETH(2)) + '</div>';
+const SCALE = [392, 440, 523.25, 587.33, 659.25, 784, 880], BASS = [130.81, 110, 87.31, 98];
+const BARS = { easy: [[0, 1, 2], [0, 2], [0, 1, 2, 3], [0, 2, 3]], hard: [[0, 1, 1.5, 2], [0, 0.5, 1, 2.5], [0, 1, 2, 2.5, 3], [0, 1.5, 2, 3]] };
+function beat(host, ctx, done) {
+  const hard = ctx.hard, spb = hard ? 0.49 : 0.6, near = hard ? 0.13 : 0.17, bars = hard ? 11 : 8, lead = hard ? 1.6 : 1.9, AU = ctx.AU;      // spb: seconds a beat, near: how far off a bite may be, lead: seconds a chocolate is in sight
+  const top = el('p', 'g-status'), lane = el('div', 'bb'), belt = el('div', 'bb-belt'), mouth = el('div', 'bb-mouth'), word = el('div', 'bb-word'), btn = el('button', 'btn primary bb-btn', 'Bite!');
+  btn.type = 'button'; mouth.innerHTML = JAWS; word.setAttribute('aria-live', 'off'); lane.append(belt, el('div', 'bb-ring'), mouth, word); host.append(top, lane, btn);
+  let notes = [], score = 0, need = 0, t0 = 0, prev = 0, tick = 0, raf = 0, over = false, won = false, W = 0, wt = 0, ct = 0;
+  const say = (s, c) => { word.textContent = s; word.className = 'bb-word on ' + (c || ''); clearTimeout(wt); wt = setTimeout(() => { word.className = 'bb-word'; }, 480); };
+  const status = () => { top.textContent = won ? 'You did it! Keep biting until the song ends.' : 'Bites: ' + score + '. You need ' + need + '.'; };
+  function begin() {                                  // a new tune each time: random bars, and a melody that walks up and down a friendly scale
+    notes.forEach(n => n.el && n.el.remove()); notes = []; let at = 2; const kinds = BARS[hard ? 'hard' : 'easy'];
+    for (let b = 0; b < bars; b++) for (const x of b === 0 ? kinds[0] : kinds[Math.floor(Math.random() * kinds.length)]) { at = Math.max(0, Math.min(SCALE.length - 1, at + Math.floor(Math.random() * 5) - 2)); notes.push({ t: (4 + b * 4 + x) * spb, f: SCALE[at], look: Math.floor(Math.random() * 4) }); }
+    need = Math.ceil(notes.length * (hard ? 0.7 : 0.6)); score = 0; won = false; tick = 0; prev = performance.now(); t0 = prev + 300; W = lane.clientWidth; status();
+  }
+  function frame() {
+    raf = requestAnimationFrame(frame); const now = performance.now(), gap = now - prev; prev = now;
+    if (gap > 600) { begin(); say('Again from the start'); return; }                      // the page was hidden or stuck: nobody should lose bites to that
+    const t = (now - t0) / 1000, hx = W * 0.24;
+    while (tick * spb < t + 0.12 && tick < (bars + 1) * 4 + 1) { const d = tick * spb - t; AU.play(d, 'hat'); if (tick >= 4 && tick % 2 === 0) AU.play(d, 'bass', BASS[Math.floor(tick / 4) % 4]); if (tick < 4) say(String(4 - tick)); tick++; }
+    for (const n of notes) {
+      const left = n.t - t; if (!n.rung && left < 0.12) { n.rung = true; AU.play(left, 'lead', n.f); }
+      if (n.end || left > lead) continue;
+      if (!n.el) { n.el = el('div', 'bb-choc'); n.el.innerHTML = TRUFFLES[n.look]; lane.insertBefore(n.el, mouth); }
+      n.el.style.transform = 'translateX(' + (hx + left / lead * (W - hx + 40)).toFixed(1) + 'px) rotate(' + (left * 220).toFixed(0) + 'deg)'; n.el.classList.toggle('ripe', !n.miss && Math.abs(left) < 0.07);
+      if (!n.miss && left < -near) { n.miss = true; n.el.classList.add('gone'); say('Missed', 'no'); }
+      if (left < -0.45) { n.end = true; n.el.remove(); }
+    }
+    if (t > (bars + 1) * 4 * spb + 0.4) { over = true; cancelAnimationFrame(raf); done(won); }
+  }
+  function bite() {
+    if (over) return; const t = (performance.now() - t0) / 1000; mouth.classList.add('shut'); clearTimeout(ct); ct = setTimeout(() => mouth.classList.remove('shut'), 110);
+    let best = null; for (const n of notes) if (!n.end && !n.miss && (!best || Math.abs(n.t - t) < Math.abs(best.t - t))) best = n; const off = best ? Math.abs(best.t - t) : 9;
+    if (off <= near) { best.end = true; if (best.el) best.el.remove(); if (++score >= need) won = true; AU.crunch(); ctx.buzz(12); say(off < 0.07 ? 'Crunch!' : 'Nice', off < 0.07 ? 'top' : ''); status(); return; }
+    if (t < notes[0].t - near) return;                 // trying the button before the first chocolate is free
+    AU.tick(); if (score > 0 && !won) score--; say('Nothing there', 'no'); status();              // biting the air costs one, so hammering the button does not win
+  }
+  const down = e => { e.preventDefault(); bite(); }, key = e => { if ((e.key === ' ' || e.key === 'Enter') && !e.target.closest('#dQuit')) { e.preventDefault(); if (!e.repeat) bite(); } };
+  lane.addEventListener('pointerdown', down); btn.addEventListener('pointerdown', down); btn.addEventListener('click', e => { if (e.detail === 0) bite(); }); document.addEventListener('keydown', key);
+  begin(); btn.focus({ preventScroll: true }); raf = requestAnimationFrame(frame);
+  return () => { over = true; cancelAnimationFrame(raf); clearTimeout(wt); clearTimeout(ct); document.removeEventListener('keydown', key); };
+}
+
+/* ---------- Order Up: remember what the customer wants, then put it on the tray in any order ---------- */
+const FOOD = [
+  ['Donut', '<circle cx="24" cy="24" r="18" fill="#D9A05A"' + S3 + '/><path d="M24 8a16 16 0 0 1 16 16c0 5-4 3-6 7s-6 1-10 4-7-2-10-3-6-4-6-8A16 16 0 0 1 24 8Z" fill="#F48FA0"/><circle cx="24" cy="24" r="6" fill="#FFF6E6"' + S3 + '/><path d="M15 17l2 2M31 14l-1 3M34 25l-3 1M15 28l3-1" stroke="#fff" stroke-width="3" stroke-linecap="round"/>'],
+  ['Hot cocoa', '<path d="M8 17h26v14a9 9 0 0 1-9 9h-8a9 9 0 0 1-9-9Z" fill="#5EB4F5"' + S3 + '/><path d="M34 21h3a5 5 0 0 1 0 11h-3" fill="none"' + S3 + '/><ellipse cx="21" cy="17" rx="13" ry="4.500" fill="#7B4528"' + S3 + '/><path d="M16 10c-2-3 2-4 0-7M26 10c-2-3 2-4 0-7" fill="none"' + S3 + '/>'],
+  ['Cupcake', '<path d="M11 26h26l-4 16H15Z" fill="#FFC93C"' + S3 + '/><path d="M20 27l1 14M28 27l-1 14" stroke="#3A1C12" stroke-width="2"/><path d="M9 26c-3-6 3-9 6-9 1-7 17-7 18 0 4 0 9 3 6 9Z" fill="#CDB2FF"' + S3 + '/><circle cx="24" cy="9" r="4" fill="#FF5A4E"' + S3 + '/>'],
+  ['Cookie', '<circle cx="24" cy="24" r="18" fill="#E0A861"' + S3 + '/><g fill="#5A2E1A"><circle cx="17" cy="17" r="3.500"/><circle cx="30" cy="16" r="3"/><circle cx="25" cy="26" r="3.500"/><circle cx="15" cy="30" r="3"/><circle cx="33" cy="31" r="3.500"/></g>'],
+  ['Strawberry', '<path d="M24 43C12 36 7 26 10 18c3-7 10-6 14-3 4-3 11-4 14 3 3 8-2 18-14 25Z" fill="#FF5A4E"' + S3 + '/><path d="M14 13c4-5 7-1 10-7 3 6 6 2 10 7-4 4-7 2-10 4-3-2-6 0-10-4Z" fill="#86CF6E"' + S3 + '/><path d="M18 24v2M30 24v2M24 29v2M20 34v1M28 34v1" stroke="#FFE9C9" stroke-width="3" stroke-linecap="round"/>'],
+  ['Ice cream', '<path d="M15 25h18L24 45Z" fill="#E0A861"' + S3 + '/><path d="M12 25a12 12 0 1 1 24 0c0 4-4 4-6 1-2 4-5 4-6 0-1 4-4 4-6 0-2 3-6 3-6-1Z" fill="#9EEBD9"' + S3 + '/>'],
+  ['Chocolate bar', '<rect x="11" y="6" width="26" height="37" rx="4" fill="#7B4528"' + S3 + '/><path d="M24 7v18M12 16h24" stroke="#3A1C12" stroke-width="2.500"/><path d="M11 25h26v14a4 4 0 0 1-4 4H15a4 4 0 0 1-4-4Z" fill="#16A394"' + S3 + '/>'],
+  ['Pretzel', '<path d="M24 37C10 37 6 26 9 18s13-7 15 3c2-10 12-11 15-3s-1 19-15 19Zm-9 2 17-17M33 39 16 22" fill="none" stroke="#3A1C12" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/><path d="M24 37C10 37 6 26 9 18s13-7 15 3c2-10 12-11 15-3s-1 19-15 19Zm-9 2 17-17M33 39 16 22" fill="none" stroke="#D98A45" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>']
+].map(([name, body]) => ({ name, svg: svg('0 0 48 48', body) }));
+const listFood = a => [...new Set(a)].map(i => { const n = a.filter(x => x === i).length; return n + ' ' + FOOD[i].name.toLowerCase() + (n > 1 ? ' portions' : ''); }).join(', ');
+function order(host, ctx, done) {
+  const k = kit(host), hard = ctx.hard, sizes = hard ? [4, 5, 5, 6, 6] : [3, 3, 4, 4], kinds = hard ? 8 : 6, sec = hard ? 15 : 20; let i = 0, slips = 1, want = [], tray = [], live = false;
+  const who = shuffle(ctx.guests.length ? ctx.guests : [{ name: 'The customer', pic: ctx.faces[1].svg }]);
+  const top = el('p', 'g-status ou-top'), desk = el('div', 'ou-desk'), face = el('div', 'ou-face'), bub = el('div', 'ou-bub'), plate = el('div', 'ou-tray'), menu = el('div', 'ou-menu' + (hard ? ' wide' : '')), go = el('button', 'btn primary', 'Serve it');
+  top.setAttribute('aria-live', 'polite'); go.type = 'button'; desk.append(face, bub); plate.setAttribute('role', 'group'); plate.setAttribute('aria-label', 'Your tray'); host.append(top, k.bar, desk, plate, menu, go);
+  FOOD.slice(0, kinds).forEach((f, n) => { const b = el('button', 'ou-item'); b.type = 'button'; b.innerHTML = f.svg + '<span>' + f.name + '</span>'; b.addEventListener('click', () => { if (!live || tray.length >= want.length) return; tray.push(n); ctx.AU.pop(); draw(); }); menu.appendChild(b); });
+  function draw() {                                   // the tray has one place for each thing in the order, tap one to take it off again
+    plate.textContent = ''; for (let n = 0; n < want.length; n++) { const b = el('button', 'ou-slot'); b.type = 'button'; if (n < tray.length) { b.innerHTML = FOOD[tray[n]].svg; b.setAttribute('aria-label', 'Take off ' + FOOD[tray[n]].name); b.addEventListener('click', () => { if (!live) return; tray.splice(n, 1); ctx.AU.tick(); draw(); }); } else { b.disabled = true; b.setAttribute('aria-label', 'Empty place'); } plate.appendChild(b); }
+    go.disabled = !live || tray.length < want.length; menu.classList.toggle('live', live); menu.querySelectorAll('button').forEach(b => { b.disabled = !live; });
+  }
+  const show = cls => { bub.className = 'ou-bub ' + (cls || ''); bub.innerHTML = want.map(n => FOOD[n].svg).join(''); bub.setAttribute('role', 'img'); bub.setAttribute('aria-label', listFood(want)); };
+  const talk = (s, cls) => { bub.className = 'ou-bub ' + (cls || ''); bub.textContent = s; bub.removeAttribute('role'); bub.removeAttribute('aria-label'); };
+  function next() {
+    const c = who[i % who.length]; want = Array.from({ length: sizes[i] }, () => Math.floor(Math.random() * kinds)); if (new Set(want).size === 1) want[0] = (want[0] + 1) % kinds; want.sort((a, b) => a - b); tray = []; live = false;
+    face.innerHTML = c.pic; face.classList.remove('in'); void face.offsetWidth; face.classList.add('in'); k.bar.style.setProperty('--w', '100%');
+    top.textContent = 'Customer ' + (i + 1) + ' of ' + sizes.length + '. Remember what ' + c.name + ' wants.'; show(); draw(); ctx.AU.ding();
+    k.after(1200 + want.length * (hard ? 420 : 650), () => { live = true; talk('Can you remember?'); top.textContent = 'Put it on the tray, in any order.'; draw(); k.countdown(sec, serve); });
+  }
+  function serve() {
+    if (!live) return; live = false; k.halt(); const good = tray.length === want.length && tray.slice().sort((a, b) => a - b).join() === want.join(); draw(); i++;
+    if (good) { ctx.AU.good(); ctx.buzz(15); talk('Yum, thank you!', 'ok'); top.textContent = 'Just right.'; face.classList.add('happy'); k.after(1100, () => { face.classList.remove('happy'); if (i >= sizes.length) done(true); else next(); }); return; }
+    ctx.AU.bad(); show('no'); const lost = slips-- <= 0; top.textContent = lost ? 'Oh no, that was the second mix-up.' : 'Not quite. This is what they wanted. One mix-up is fine.'; k.after(2300, () => { if (lost) done(false); else if (i >= sizes.length) done(true); else next(); });
+  }
+  go.addEventListener('click', serve); top.tabIndex = -1; top.focus({ preventScroll: true }); next(); return k.stop;
+}
+
 SUP.games = {
+  beat:    { name: 'Bite the Beat', what: 'Bite each chocolate on the beat as it rolls into your mouth.', run: beat },
+  order:   { name: 'Order Up',      what: 'Remember what the customer wants and fill the tray.', run: order },
   quiz:    { name: 'Quick quiz',    what: 'Five questions. Answer before the bar runs out.', run: quiz },
   pairs:   { name: 'Egg pairs',     what: 'Flip the cards and match every pair in time.', run: pairs },
   pattern: { name: 'Copy the eggs', what: 'Watch the eggs light up, then tap the same order.', run: pattern }
