@@ -44,6 +44,28 @@ SUP.chars = [
   c('ary', 'Ary', 'special', 'One of a kind', 310, 190, 150, 130, 'Ary Aurora', 'Paints the sky and heals the whole team.', 'One half of the rarest pair in SupEggs.')
 ];
 
+/* Best friends: they earn more while both are working in the café. hint: what each one says before the player has found the pair (no names),
+   line: what each one says once they are together */
+SUP.friends = [
+  { id: 'biscuits', ids: ['baku', 'nibbin'], title: 'The baker and the biscuit thief', hint: { baku: 'I bake extra biscuits for a very quick little friend.', nibbin: 'The best biscuit tin belongs to somebody who bakes.' }, line: { baku: 'I left the tin open for you, Nibbin.', nibbin: 'Baku! I can smell the biscuits from here!' } },
+  { id: 'puddles', ids: ['mossle', 'kiri'], title: 'The puddle club', hint: { mossle: 'I know somebody who carries puddles in a hat. Yum.', kiri: 'Somebody small and green keeps drinking my puddles.' }, line: { mossle: 'One sip, Kiri. Just one.', kiri: 'Fresh puddle, Mossle! I saved you the big one.' } },
+  { id: 'maps', ids: ['jory', 'orla'], title: 'The lost map makers', hint: { jory: 'My maps are perfect. I just need somebody who can draw stars on them.', orla: 'I once drew a cave for a friend with a lantern.' }, line: { jory: 'Orla, are we lost again?', orla: 'We are not lost, Jory. This place is just new.' } },
+  { id: 'cafe', ids: ['takku', 'ary'], title: 'Together again', hint: { takku: 'This café had two of us, you know.', ary: 'It is not the same without my other half.' }, line: { takku: 'There you are, Ary. The café was too quiet.', ary: 'I looked in every single egg for you, Takku.' } }
+];
+
+/* The weekly guests, easiest first. ask: the riddle, ok: everyone who fits (pals: two best friends fit instead), need: how many to bring,
+   deco: what they leave in the café (drawn in cafe.js). Their looks are at the end of makeBuilders. */
+SUP.guests = [
+  { id: 'g_fedora', name: 'Madame Fedora', story: 'The wind took my hat, right over the river! Cheer me up, dear.', ask: 'Show me two characters who wear something on their head, like a hat or a hood.', need: 2, ok: ['dotty', 'baku', 'kiri', 'jory', 'marlo', 'orla', 'vesper', 'kaelen'], deco: 'hats', gives: 'Hat stand', thanks: 'What style! Keep my old hat stand, I will buy a new hat.' },
+  { id: 'g_salt', name: 'Skipper Salt', story: 'Forty years at sea, and now my boat is in the workshop. I miss the splashing.', ask: 'Bring me two characters who love water.', need: 2, ok: ['mossle', 'kiri', 'marlo', 'koralu', 'tidarion'], deco: 'fish', gives: 'Fish bowl', thanks: 'Ahh, I can smell the waves. Look after my little fish for me.' },
+  { id: 'g_fluff', name: 'Granny Fluff', story: 'I knit warmers for tails. Nobody at home has a tail.', ask: 'Bring me two characters with a tail.', need: 2, ok: ['nibbin', 'tuffle', 'fennix', 'koralu', 'prismew', 'leovar', 'draqo', 'unara', 'nyxarion', 'kitsuro', 'aurelia'], deco: 'rug', gives: 'Cosy rug', thanks: 'A perfect fit! I had wool left over, so I knitted you a rug.' },
+  { id: 'g_fern', name: 'Mr. Fern', story: 'My garden is under snow, and I am forgetting what green looks like.', ask: 'Show me two characters who are green, or dressed in green.', need: 2, ok: ['mossle', 'pebblo', 'zinnia', 'sena', 'kiri', 'ary'], deco: 'plant', gives: 'Big plant', thanks: 'Now that is green! This plant will be happy with you.' },
+  { id: 'g_postie', name: 'Postie Joy', story: 'I carry love letters all day long, but I never see anyone read them.', ask: 'Bring me two characters who are best friends.', need: 2, pals: true, ok: [], deco: 'photo', gives: 'Friendship photo', thanks: 'My heart! Quick, stand together, I am taking a picture.' },
+  { id: 'g_tinker', name: 'Tinker Bo', story: 'I lost my toolbox, and my hands feel so empty.', ask: 'Show me two characters who always hold something in their hands.', need: 2, ok: ['baku', 'jory', 'marlo', 'sena', 'orla', 'vesper', 'bron', 'solara', 'seraphine', 'kaelen'], deco: 'clock', gives: 'Wall clock', thanks: 'Good tools, those. I fixed this clock for you, it even shows the right time.' },
+  { id: 'g_luma', name: 'Little Luma', story: 'I am not scared of the dark. I just do not like it. At all.', ask: 'Bring me two characters who bring light or fire with them.', need: 2, ok: ['jory', 'fennix', 'glimmoth', 'orla', 'solara', 'kitsuro', 'aurelia', 'draqo'], deco: 'lights', gives: 'Fairy lights', thanks: 'So bright! Now I am brave, and you can have my fairy lights.' },
+  { id: 'g_breeze', name: 'Professor Breeze', story: 'I have studied flying for thirty years, and I have never left the ground.', ask: 'Bring me two characters with wings.', need: 2, ok: ['glimmoth', 'draqo', 'unara', 'aurelia', 'nyxarion', 'seraphine'], deco: 'butterflies', gives: 'Paper butterflies', thanks: 'Marvellous! I folded these while I watched them fly.' }
+];
+
 SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
   const PI = Math.PI, both = fn => { fn(-1); fn(1); };
   const GOLD = '#FFC93C', CORAL = '#FF5A4E';
@@ -149,6 +171,14 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
   };
 
   return {
+    g_fedora: g => human(g, { skin: '#F0BE94', top: '#B03A5B', robe: true, belt: '#FFC93C', hair: '#C9CED6', style: 'bun' }),
+    g_salt: g => human(g, { skin: '#D79C6E', top: '#244C8F', legs: '#46362B', hair: '#EDE6DA', beard: '#EDE6DA', hat: 'sailor', hatCol: '#244C8F', hatBand: '#FFC93C' }),
+    g_fluff: g => human(g, { top: '#CDB2FF', robe: true, scarf: '#FF86A8', hair: '#fff', style: 'bun' }),
+    g_fern: g => human(g, { skin: '#B97A50', top: '#F3E3B8', legs: '#7A5A3A', shoes: '#4A2413', scarf: '#D9793A', hair: '#7A3B16', beard: '#7A3B16' }),
+    g_postie: g => human(g, { skin: '#8D5A3B', top: '#FF5A4E', legs: '#244C8F', belt: '#FFC93C', hair: '#1F1512', style: 'twin', hat: 'safari', hatCol: '#FF5A4E', hatBand: '#FFC93C' }),
+    g_tinker: g => human(g, { top: '#F2A03D', legs: '#46646C', apron: '#46646C', hair: '#FF5A4E', style: 'spike' }),
+    g_luma: g => human(g, { skin: '#D79C6E', top: '#5EB4F5', legs: '#3A2A6B', scarf: '#FFC93C', hair: '#3E1F10', style: 'twin' }),
+    g_breeze: g => human(g, { top: '#fff', legs: '#5A6B78', cape: '#8EE3F5', scarf: '#5EB4F5', hair: '#B8B8BE', style: 'spike' }),
     pebblo: g => beast(g, { c: '#A9C77A', belly: '#F1EBC8', shell: '#8C8F97', shell2: '#B9BDC6', muzzle: false, cheek: '#F7A8A0', eye: 0.18 }),
     dotty: g => human(g, { top: '#FFC93C', legs: '#46646C', shoes: '#FF5A4E', hair: '#7A3B16', style: 'twin', hat: 'beanie', hatCol: '#5EB4F5', hatBand: '#fff', scarf: '#FF5A4E' }),
     nibbin: g => beast(g, { c: '#C9B8AC', belly: '#FBEFE6', ear: 'round', earIn: '#FFB3C7', nose: '#FF86A8', tail: 'thin', tailCol: '#FFB3C7', cheek: '#FFB3C7' }),

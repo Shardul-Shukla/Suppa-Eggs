@@ -84,6 +84,10 @@ const AU = (() => {
     note(f) { if (ok()) tone(f, f, ctx.currentTime, 0.28, 'triangle', 0.4); },
     good() { if (ok()) { const t = ctx.currentTime; tone(659, 659, t, 0.14, 'triangle', 0.35); tone(880, 880, t + 0.09, 0.22, 'triangle', 0.35); } },
     bad() { if (ok()) { const t = ctx.currentTime; tone(247, 196, t, 0.28, 'triangle', 0.4); } },
+    play(wait, what, f) {        // music for Bite the Beat, a little ahead of time so it stays steady
+      if (!ok()) return; const t = ctx.currentTime + Math.max(0, wait);
+      if (what === 'hat') burst(t, 6500, 14000, 0.14, 0.04); else if (what === 'bass') tone(f, f, t, 0.34, 'sine', 0.4); else tone(f, f, t, 0.26, 'triangle', 0.24);
+    },
     tick() { if (ok()) burst(ctx.currentTime, 3500, 12000, 0.3, 0.04); }
   };
 })();
@@ -105,17 +109,17 @@ function fit() {
   if (stageEl.scrollLeft || stageEl.scrollTop) { stageEl.scrollLeft = 0; stageEl.scrollTop = 0; }       // older browsers: undo any stray scroll
   renderer.setSize(w, h, false); VH = h;
   const a = w / h; camD = 9.6 * Math.max(1, 0.62 / a);
-  if (typeof ped !== 'undefined') ped.scale.setScalar(Math.min(1, a / 0.85)); cam.aspect = a; cam.position.set(0, camD * 0.17, camD); cam.lookAt(0, -0.15, 0); cam.updateProjectionMatrix();
+  if (typeof ped !== 'undefined') ped.scale.setScalar(Math.min(1, a / 0.85)); cam.aspect = a; cam.position.set(0, camD * 0.17, camD); cam.lookAt(0, -0.15, 0); cam.updateProjectionMatrix(); if (typeof ROOM !== 'undefined' && ROOM) ROOM.fit(a);
 }
 scene.add(new T.AmbientLight(0xffffff, 0.5));
 const key = new T.DirectionalLight(0xffffff, 0.62); key.position.set(3, 6, 5); scene.add(key);
-const rim = new T.DirectionalLight(0xbfe9ff, 0.25); rim.position.set(-5, 2, -4); scene.add(rim);
+const rim = new T.DirectionalLight(0xffdcb8, 0.25); rim.position.set(-5, 2, -4); scene.add(rim);
 
 // studio panels reflected by the foil and the chocolate
 const ENV = (() => {
-  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.background = new T.Color(0x6a8f98);
+  const pm = new T.PMREMGenerator(renderer), es = new T.Scene(); es.background = new T.Color(0x968e8b);
   const panel = (w, h, x, y, z, c) => { const m = new T.Mesh(new T.PlaneGeometry(w, h), new T.MeshBasicMaterial({ color: c, side: T.DoubleSide })); m.position.set(x, y, z); m.lookAt(0, 0, 0); es.add(m); };
-  panel(10, 3, 0, 7, 0, 0xffffff); panel(3, 9, -7, 1, 3, 0xfff1c9); panel(3, 9, 7, 1, -2, 0xc9ecff); panel(12, 3, 0, -7, 2, 0xffd9b0); panel(6, 6, 0, 1, 8, 0xffffff);
+  panel(10, 3, 0, 7, 0, 0xffffff); panel(3, 9, -7, 1, 3, 0xfff1c9); panel(3, 9, 7, 1, -2, 0xe9eef2); panel(12, 3, 0, -7, 2, 0xffd9b0); panel(6, 6, 0, 1, 8, 0xffffff);
   return pm.fromScene(es, 0.03).texture;
 })();
 
@@ -124,7 +128,7 @@ const hulls = {};
 const hull = th => hulls[th] || (hulls[th] = new T.ShaderMaterial({
   uniforms: { t: { value: th } }, side: T.BackSide,
   vertexShader: 'uniform float t; void main(){ vec4 mv = modelViewMatrix*vec4(position,1.0); mv.xyz += normalize(normalMatrix*normal)*t; gl_Position = projectionMatrix*mv; }',
-  fragmentShader: 'void main(){ gl_FragColor = vec4(0.0706,0.1922,0.2275,1.0); }'
+  fragmentShader: 'void main(){ gl_FragColor = vec4(0.2275,0.1098,0.0706,1.0); }'
 }));
 const GM = (() => { const t = new T.DataTexture(new Uint8Array([105, 105, 105, 255, 185, 185, 185, 255, 255, 255, 255, 255]), 3, 1, T.RGBAFormat); t.minFilter = t.magFilter = T.NearestFilter; t.needsUpdate = true; return t; })();
 const tc = {}; const toon = c => tc[c] || (tc[c] = new T.MeshToonMaterial({ color: c, gradientMap: GM }));
@@ -137,7 +141,7 @@ function part(par, geo, col, o) {
   const ol = o.ol === undefined ? 0.035 : o.ol; if (ol) m.add(new T.Mesh(geo, hull(ol)));
   par.add(m); return m;
 }
-const INKC = '#12313A';
+const INKC = '#3A1C12';
 function eyes(g, y, z, sp, r) {
   for (const s of [-1, 1]) {
     part(g, G.s, '#fff', { p: [s * sp, y, z], s: r, ol: 0.02 });
@@ -211,12 +215,25 @@ const B = {
       part(g, G.s, t, { p: [s * 0.78, -0.3, 0.15], s: [0.16, 0.36, 0.16], r: [0, 0, s * 0.3] }); part(g, G.s, '#FFC93C', { p: [s * 0.3, -1.3, 0.2], s: [0.28, 0.14, 0.38] }); } }
 };
 Object.assign(B, SUP.makeBuilders({ part, G, eyes, smile, fan, dots, INKC }));
-function buildChar(c) {
-  const inner = new T.Group(); B[c.id](inner);
+/* ---------- levels: 1 to 10, paid with crumbs. Some levels bring something to see ---------- */
+const LV = CFG.level, LV_NEW = { 3: 'Bow tie', 5: 'Backflip', 7: 'Floating stars', 10: 'Golden crown' };
+const lvOf = id => X.lv[id] || 1, lvCost = c => lvOf(c.id) * LV.step[c.r], tier = id => Object.keys(LV_NEW).filter(n => lvOf(id) >= n).length;
+const boost = c => { const f = 1 + (lvOf(c.id) - 1) * LV.bonus; return Object.assign({}, c, { hp: Math.round(c.hp * f), atk: Math.round(c.atk * f), def: Math.round(c.def * f), spd: Math.round(c.spd * f) }); };      // the card as it counts in duels
+const BOW_Y = { mossle: -0.5, takku: -0.62, ary: -0.12, aurelia: 0.24, draqo: 0.06, tidarion: 0.42 };      // where the neck is, for everyone who is not built like the others
+function dress(g, id, top) {                          // puts the outfit on, returns the stars so they can turn
+  const lv = lvOf(id); let orbit = null;
+  if (lv >= 3) { const y = id in BOW_Y ? BOW_Y[id] : -0.06; g.updateMatrixWorld(true); const hit = new T.Raycaster(new T.Vector3(0, y, 6), new T.Vector3(0, 0, -1)).intersectObject(g, true).find(h => h.object.material.side !== T.BackSide), b = new T.Group(); b.position.set(0, y, (hit ? hit.point.z : 0.5) + 0.05); g.add(b);
+    for (const s of [-1, 1]) part(b, G.c, '#FF4FA0', { p: [s * 0.17, 0, 0], s: [0.15, 0.3, 0.09], r: [0, 0, s * Math.PI / 2], ol: 0.03 }); part(b, G.s, '#FFC93C', { p: [0, 0, 0.04], s: [0.09, 0.1, 0.09], ol: 0.025 }); }
+  if (lv >= 7) { orbit = new T.Group(); orbit.rotation.y = 0.63; for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; part(orbit, G.o, ['#FFC93C', '#FF86A8', '#8EE3F5'][i % 3], { p: [Math.sin(a) * 1.3, Math.sin(i * 2.4) * 0.55, Math.cos(a) * 1.3], s: [0.1, 0.15, 0.1], ol: 0.025 }); } g.add(orbit); }
+  if (lv >= 10) { const c = new T.Group(); c.position.set(0, top + 0.16, 0); g.add(c); part(c, G.y, '#FFC93C', { s: [0.36, 0.16, 0.36], ol: 0.03 }); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, x = Math.sin(a) * 0.31, z = Math.cos(a) * 0.31; part(c, G.c, '#FFC93C', { p: [x, 0.2, z], s: [0.1, 0.28, 0.1], ol: 0.025 }); part(c, G.s, i % 2 ? '#8EE3F5' : '#FF5A4E', { p: [x * 1.16, 0, z * 1.16], s: 0.05, ol: 0 }); } }
+  return orbit;
+}
+function buildChar(c, plain) {
+  const inner = new T.Group(); B[c.id](inner); inner.updateMatrixWorld(true);
   const box = new T.Box3().setFromObject(inner), size = box.getSize(new T.Vector3()), ctr = box.getCenter(new T.Vector3());
-  const k = Math.min(1.8 / size.y, 2.4 / size.x);
+  const k = Math.min(1.8 / size.y, 2.4 / size.x), orbit = plain ? null : dress(inner, c.id, box.max.y);
   inner.scale.setScalar(k); inner.position.set(-ctr.x * k, -box.min.y * k, -ctr.z * k);
-  const root = new T.Group(); root.add(inner); return root;
+  const root = new T.Group(); root.add(inner); root.userData.orbit = orbit; return root;
 }
 /* ---------- helpers ---------- */
 const TAU = Math.PI * 2, Yax = new T.Vector3(0, 1, 0);
@@ -255,12 +272,14 @@ function gridIndex(cu, cv) { const idx = [], W = cu + 1; for (let j = 0; j < cv;
 
 /* ---------- foil designs (placeholders, drawn by code) ---------- */
 const FOILS = {
+  plain: { a: '#F4F1EA', b: '#C9C2B4' },          // a nest egg before anyone knows what it is
   common: { a: '#E4F7F2', b: '#9FDCCF' }, uncommon: { a: '#D3F0C2', b: '#86CF6E' }, rare: { a: '#BFE3FF', b: '#5EB4F5' }, epic: { a: '#FFD0DE', b: '#FF86A8' },
   legendary: { a: '#FFE48A', b: '#F2A81C' }, mythic: { a: '#E6D4FF', b: '#8EE3F5' }, special: { a: '#2A2E78', b: '#12154A', t: '#FFC93C' }
 };
 function star(x, cx, cy, R, fill, n) { n = n || 5; x.beginPath(); for (let i = 0; i < n * 2; i++) { const a = -Math.PI / 2 + i * Math.PI / n, r = i % 2 ? R * 0.45 : R; x.lineTo(cx + Math.cos(a) * r, cy + Math.sin(a) * r); } x.closePath(); x.fillStyle = fill; x.fill(); x.stroke(); }
 function circ(x, cx, cy, r, fill) { x.beginPath(); x.arc(cx, cy, r, 0, 7); x.fillStyle = fill; x.fill(); x.stroke(); }
 const MOTIF = {
+  plain(x, W, H, rep) { x.lineWidth = 5; rep(() => { for (let r = 0; r < 4; r++) for (let i = 0; i < 8; i++) circ(x, i * 128 + (r % 2 ? 64 : 0), r * 128 + 64, 15, '#fff'); }); },
   common(x, W, H, rep) { x.fillStyle = '#16A394'; x.fillRect(-10, 300, W + 20, 76); x.beginPath(); x.rect(-10, 300, W + 20, 76); x.stroke();
     rep(() => { for (let i = 0; i < 8; i++) { circ(x, i * 128 + 64, 120, 24, '#fff'); circ(x, i * 128 + 128, 215, 15, '#FFC93C'); circ(x, i * 128 + 64, 440, 20, '#fff'); } }); },
   uncommon(x, W, H, rep) { x.lineWidth = 5; rep(() => { for (let i = 1; i < 16; i += 2) { x.beginPath(); x.moveTo(i * 64, 0); x.lineTo(i * 64 + 130, H); x.lineTo(i * 64 + 160, H); x.lineTo(i * 64 + 30, 0); x.closePath(); x.fillStyle = '#fff'; x.fill(); x.stroke(); } });
@@ -321,6 +340,9 @@ function buildFoil(r) {
   const twist = new T.Mesh(new T.ConeGeometry(0.2, 0.4, 7), new T.MeshStandardMaterial({ color: FOILS[r].t || FOILS[r].b, metalness: 0.8, roughness: 0.3, envMap: ENV, flatShading: true }));
   twist.position.set(0, EGG_TOP + off + 0.2, 0); g.add(twist); g.userData = { petals, mat, twist }; return g;
 }
+function wrapFoil(g, r) {        // same foil, new design
+  const m = foilMat(r); g.userData.mat.map = m.map; m.dispose(); g.userData.twist.material.color.set(FOILS[r].t || FOILS[r].b);
+}
 const qa = new T.Quaternion(), qb = new T.Quaternion();
 function poseFoil(g, p) {       // p: 0 = wrapped, 1 = fully peeled open
   const d = g.userData;
@@ -375,7 +397,7 @@ function burstAt(pos, n, kind, cols, speed, size, ttl, grav, up) {
   }
 }
 const PED_TOP = -1.36, ped = new T.Group(); ped.position.y = PED_TOP; scene.add(ped);
-part(ped, G.y, '#12998B', { p: [0, -0.07, 0], s: [1.75, 0.14, 1.75], ol: 0.04 }); part(ped, G.y, '#0E7F73', { p: [0, 0.004, 0], s: [1.05, 0.012, 1.05], ol: 0 });
+part(ped, G.y, '#F48FA0', { p: [0, -0.07, 0], s: [1.75, 0.14, 1.75], ol: 0.04 }); part(ped, G.y, '#FFC9CF', { p: [0, 0.004, 0], s: [1.05, 0.012, 1.05], ol: 0 });
 /* ---------- the card: drawn on a canvas, spun in 3D behind the character. No character picture on it. ---------- */
 const FD = '"Lilita One","Arial Rounded MT Bold",system-ui,sans-serif', FB = '"Nunito",system-ui,sans-serif';
 const PAPER = { common: '#EFFAF7', uncommon: '#EAF7E2', rare: '#E3F2FF', epic: '#FFE9F0', legendary: '#FFF1BE', mythic: '#F1E8FF', special: '#1B1F4B' };
@@ -389,12 +411,12 @@ function eggEmblem(x, cx, cy, k, fill, band) {
 }
 function cardFront(c) {
   const R = RAR[RI[c.r]], sp = c.r === 'special', cv = document.createElement('canvas'); cv.width = 640; cv.height = 896; const x = cv.getContext('2d');
-  const txt = sp ? '#FFF3B0' : INKC, mut = sp ? '#B9BDF0' : '#46646C', trk = sp ? '#2E3478' : '#D5E4E7';
+  const txt = sp ? '#FFF3B0' : INKC, mut = sp ? '#B9BDF0' : '#7A4E3A', trk = sp ? '#2E3478' : '#EAD6BE';
   rr(x, 8, 8, 624, 880, 50); x.fillStyle = R.hex; x.fill(); x.lineWidth = 14; x.strokeStyle = INKC; x.stroke();
   rr(x, 34, 34, 572, 828, 34); x.fillStyle = PAPER[c.r]; x.fill(); x.lineWidth = 6; x.stroke();
   x.textBaseline = 'alphabetic'; x.fillStyle = txt; fitText(x, c.name, 360, 70, 36, p => p + 'px ' + FD); x.textAlign = 'left'; x.fillText(c.name, 60, 106);
   x.textAlign = 'right'; x.font = '64px ' + FD; const hw = x.measureText(String(c.hp)).width; x.fillStyle = txt; x.fillText(String(c.hp), 580, 106); x.fillStyle = '#FF5A4E'; x.font = '800 28px ' + FB; x.fillText('HP', 580 - hw - 10, 104);
-  x.font = '800 24px ' + FB; const pw = x.measureText(R.name).width + 36; rr(x, 60, 128, pw, 38, 19); x.fillStyle = sp ? '#12313A' : R.hex; x.fill(); x.lineWidth = 5; x.strokeStyle = sp ? '#FFC93C' : INKC; x.stroke();
+  x.font = '800 24px ' + FB; const pw = x.measureText(R.name).width + 36; rr(x, 60, 128, pw, 38, 19); x.fillStyle = sp ? '#3A1C12' : R.hex; x.fill(); x.lineWidth = 5; x.strokeStyle = sp ? '#FFC93C' : INKC; x.stroke();
   x.textAlign = 'center'; x.fillStyle = sp ? '#FFC93C' : INKC; x.fillText(R.name, 60 + pw / 2, 155); x.textAlign = 'left'; x.fillStyle = mut; x.fillText(c.kind, 60 + pw + 16, 155);
   x.save(); rr(x, 60, 496, 520, 296, 28); x.clip(); x.drawImage(foilCanvas(c.r), 60, 0, 900, 512, 60, 496, 520, 296);
   eggEmblem(x, 320, 644, 3.2, FOILS[c.r].b, sp ? '#FFC93C' : '#fff'); x.restore(); rr(x, 60, 496, 520, 296, 28); x.lineWidth = 6; x.strokeStyle = INKC; x.stroke();
@@ -403,8 +425,8 @@ function cardFront(c) {
   bar('Attack Power', c.atk, 220, 60, 520, 240, true, '#FF5A4E'); bar('Defense', c.def, 160, 60, 244, 326, false, '#16A394'); bar('Speed', c.spd, 140, 336, 244, 326, false, '#FFC93C');
   rr(x, 60, 372, 520, 100, 22); x.fillStyle = sp ? '#2E3478' : R.hex + '66'; x.fill(); x.lineWidth = 4; x.strokeStyle = INKC; x.stroke();
   x.textAlign = 'left'; x.fillStyle = txt; x.font = '34px ' + FD; x.fillText(c.move, 82, 415); fitText(x, c.mt, 480, 22, 14, p => '600 ' + p + 'px ' + FB); x.fillStyle = mut; x.fillText(c.mt, 82, 452);
-  x.fillStyle = mut; x.font = '800 22px ' + FB; x.fillText('SupEggs   No. ' + String(c.no).padStart(3, '0'), 60, 836);
-  x.lineWidth = 3; x.strokeStyle = INKC; for (let i = 0; i <= RI[c.r]; i++) star(x, 578 - i * 30, 826, 13, '#FFC93C');
+  x.fillStyle = mut; x.font = '800 22px ' + FB; x.fillText('SupEggs   No. ' + String(c.no).padStart(3, '0') + (lvOf(c.id) > 1 ? '   Level ' + lvOf(c.id) : ''), 60, 836);
+  x.lineWidth = 3; x.strokeStyle = INKC; for (let i = 0; i < CFG.duel.cost[c.r]; i++) star(x, 578 - i * 30, 826, 13, '#FFC93C');
   return cv;
 }
 function cardBack(c) {
@@ -430,13 +452,18 @@ function buildCard(c) {
 }
 
 /* ---------- inventory, tray, album ---------- */
-const mkInv = () => Object.assign({}, CFG.starterEggs);
+const mkInv = () => ({ common: 0, uncommon: 0, rare: 0 });
 const W = { kaudi: 0, gems: 0 };
+const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, deco: [], vId: '', vSeen: '', vDone: '', g: 0 });      // g: how far the guided start is, 9 when it is over
+const JOBS = ['Stir the chocolate', 'Bake the buns', 'Serve the tables', 'Sweep the floor', 'Sing for guests'];
+const newC = () => ({ jobs: JOBS.map(() => null), at: 0, ms: 0, sum: 0 });
+const C = newC();                                 // the café. jobs: character ids, at: last time it was counted, ms: how much of the till time is used, sum: Kaudi earned times milliseconds
+const X = newX();                                  // crumbs, gifts taken, today's missions, days played this week, album pages paid
 let INV = mkInv(); const FOUND = {};
 let TEST = false;                                  // owner-only switch: lets the look-only eggs be opened, and nothing from them is saved
-const idleNow = () => S.st === 'look' || S.st === 'empty' || S.st === 'wait' || S.st === 'gate' || (S.st === 'foil' && S.peelT === 0);
-const eggSvg = r => '<svg viewBox="0 0 40 50" aria-hidden="true" focusable="false"><path d="' + EGG_PATH + '" fill="' + FOILS[r].b + '" stroke="#12313A" stroke-width="3"/><path d="M5 30l7-5 7 5 7-5 7 5" fill="none" stroke="' + (r === 'special' ? '#FFC93C' : '#fff') + '" stroke-width="4" stroke-linejoin="round"/></svg>';
-const owned = r => RI[r] <= RI.rare || (INV[r] || 0) > 0;
+const idleNow = () => S.st === 'look' || S.st === 'empty' || S.st === 'wait' || (S.st === 'foil' && S.peelT === 0);
+const eggSvg = r => '<svg viewBox="0 0 40 50" aria-hidden="true" focusable="false"><path d="' + EGG_PATH + '" fill="' + FOILS[r].b + '" stroke="#3A1C12" stroke-width="3"/><path d="M5 30l7-5 7 5 7-5 7 5" fill="none" stroke="' + (r === 'special' ? '#FFC93C' : '#fff') + '" stroke-width="4" stroke-linejoin="round"/></svg>';
+const owned = r => (INV[r] || 0) > 0;
 let traySig = '';
 function renderTray() {
   traySig = RAR.map(r => owned(r.id)).join();
@@ -449,74 +476,114 @@ function updateTray() {
   if (traySig !== RAR.map(r => owned(r.id)).join()) renderTray();
   const busy = !idleNow();
   document.querySelectorAll('.chip').forEach(b => { const own = !b.dataset.pv, n = INV[b.dataset.r] || 0;
-    b.setAttribute('aria-pressed', String(b.dataset.r === S.rar && !!b.dataset.pv === S.preview)); b.disabled = busy || (own && n < 1);
+    b.setAttribute('aria-pressed', String(b.dataset.r === S.rar && !!b.dataset.pv === S.preview && !S.nest)); b.disabled = busy || (own && n < 1);
     b.querySelector('small').textContent = own ? '×' + n : TEST ? 'Test' : 'Look only'; });
   const sw = $('#testSwitch'); sw.checked = TEST; sw.disabled = busy; document.querySelectorAll('.tools .btn').forEach(b => { b.disabled = busy || !TEST; });
-  $('#prevSub').textContent = TEST ? 'Test mode is on. You can open these, and nothing is saved.' : 'Take a look at the rarer eggs. Win or buy one to open it.';
+  $('#prevSub').textContent = TEST ? 'Test mode is on. You can open these, and nothing is saved.' : 'Tap one to look at its foil. Any of these can turn up in your nest.';
   $('#prevSub').hidden = !$('#trayPrev').children.length;
-  $('#emptySub').textContent = TEST ? 'Test mode is on. Refill the starter eggs, or open any egg from the tray.' : 'Win games for Kaudi and chests, or buy an egg in the shop.';
+  $('#bagSub').hidden = $('#tray').children.length > 0; renderNest();
 }
-/* ---------- the egg clock: a break after each egg, a long rest after three, at most 15 a day ---------- */
-const MIN = 60e3, HOUR = 3600e3, BREAK_MS = CFG.breakMinutes * MIN, REST_MS = CFG.restHours * HOUR, SESSION_EGGS = CFG.eggsPerSession, DAY_CAP = CFG.eggsPerDay;
+/* ---------- the nest: a free egg every two hours, three at most, and at most 15 eggs opened a day ---------- */
+const MIN = 60e3, HOUR = 3600e3, NEST = CFG.nestSize, WARM_MS = CFG.nestHours * HOUR, DAY_CAP = CFG.eggsPerDay;
 let clockOffset = 0;                                  // only the owner test tools move this
 const nowMs = () => Date.now() + clockOffset;
-const P = { day: '', opened: 0, session: 0, kind: null, startAt: 0, readyAt: 0, ticket: false, q: 0 };     // the saved part of the clock. ticket: a game was won for the next egg, q: games started in this wait
+const P = { day: '', opened: 0, nest: [], nextAt: 0, pity: 0 };      // the saved part. nest: rarities of the waiting eggs, decided when they arrive so reloading cannot change them. nextAt: when the next one arrives, 0 when full
 const pad2 = n => String(n).padStart(2, '0');
 const dayKey = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
 const nextMidnight = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
 const openedToday = t => (P.day === dayKey(t) ? P.opened : 0);              // a new date simply reads as zero, nothing is rewritten at midnight
-const sessionNow = t => (P.kind === 'rest' && t >= P.readyAt ? 0 : P.session);   // the long rest ends the session
-function lockInfo(t = nowMs()) {                      // null when an egg may be opened, otherwise why not and until when
-  const capped = openedToday(t) >= DAY_CAP, mid = nextMidnight(t), timer = P.readyAt > t ? P.readyAt : 0, until = Math.max(timer, capped ? mid : 0);
-  if (!until) return null;
-  const day = capped && mid >= timer;                 // the daily limit only shows when it is the last thing to end
-  return { kind: day ? 'day' : (P.kind || 'break'), until, from: P.startAt && P.startAt < until ? P.startAt : until - BREAK_MS };
-}
+function lockInfo(t = nowMs()) { return openedToday(t) >= DAY_CAP ? { kind: 'day', until: nextMidnight(t) } : null; }     // the daily limit is the only lock
 function fmt(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return (h ? h + ':' + pad2(m) : pad2(m)) + ':' + pad2(s % 60);
 }
-const LOCK = {
-  break: { pill: 'Break', btn: 'Next egg in ', why: 'A ' + BREAK_MS / MIN + '-minute break after every egg.', hint: 'Taking a short break. This egg unlocks when the timer ends.' },
-  rest: { pill: 'Resting', btn: 'Next egg in ', why: 'A ' + REST_MS / HOUR + '-hour rest after every third egg.', hint: 'Resting after three eggs. This egg unlocks when the timer ends.' },
-  day: { pill: 'Daily limit', btn: 'New day in ', why: 'You opened all ' + DAY_CAP + ' eggs for today. More at midnight.', hint: 'You opened ' + DAY_CAP + ' eggs today. This egg unlocks at midnight.' }
-};
-const waitLabel = () => { const li = lockInfo(); return li ? LOCK[li.kind].btn + fmt(li.until - nowMs()) : 'Ready'; };
+const dayHint = 'You opened ' + DAY_CAP + ' eggs today. This egg waits for you until midnight.';
+const waitLabel = () => { const li = lockInfo(); return li ? 'New day in ' + fmt(li.until - nowMs()) : 'Ready'; };
+
+function nestEgg(st) {                                // st holds the count of eggs since the last Epic
+  let r = pickW(CFG.nestOdds); if (++st.pity >= CFG.nestGuarantee && RI[r] < RI.epic) r = 'epic'; if (RI[r] >= RI.epic) st.pity = 0; return r;
+}
+function newNest(story) { const st = { pity: 0 }, nest = ['common']; while (nest.length < NEST) nest.push(nestEgg(st)); if (nest[1] === 'common') nest[1] = 'uncommon'; if (story) nest[2] = 'common'; return { nest, nextAt: 0, pity: st.pity }; }       // a new game: the first egg is a friendly Common, and the second is never Common so its foil changes colour. story: the third is Common too, it holds the best friend of the first
+function syncNest(t = nowMs()) {                      // lets every egg arrive that is due, also after a long time away. True when one did
+  let n = 0;
+  if (P.nest.length < NEST) {
+    if (!P.nextAt || P.nextAt > t + WARM_MS) P.nextAt = t + WARM_MS;       // just stopped being full, or the device clock was turned back
+    while (P.nest.length < NEST && t >= P.nextAt) { P.nest.push(nestEgg(P)); P.nextAt += WARM_MS; n++; }
+  }
+  if (P.nest.length >= NEST) P.nextAt = 0;
+  return n > 0;
+}
+function warmNest(ms) {                               // a won game brings the next egg closer
+  if (!P.nextAt) return false; P.nextAt -= ms; syncNest(); return true;
+}
+
+/* ---------- the café: up to five characters earn Kaudi by the hour, also while the game is closed, until the till is full ---------- */
+const TILL_MS = CFG.tillHours * HOUR, CH = Object.fromEntries(CHARS.map(c => [c.id, c])), wageOf = id => (id ? CFG.wage[CH[id].r] : 0);
+const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), friendOf = id => { const p = palOf(id); return p ? p.ids[p.ids[0] === id ? 1 : 0] : null; }, cents = n => Math.round(n * 100) / 100;
+const payOf = (id, jobs) => cents(wageOf(id) * (id && jobs.includes(friendOf(id)) ? 1 + CFG.friendBonus : 1)), payTeam = jobs => cents(jobs.reduce((a, id) => a + payOf(id, jobs), 0));
+const teamWage = () => payTeam(C.jobs), tillKaudi = () => Math.floor(C.sum / HOUR);
+const maxWage = () => (CFG.wage.special * 2 + CFG.wage.mythic * (JOBS.length - 2)) * (1 + CFG.friendBonus);            // nobody can earn faster, a save that says so is trimmed
+function bestTeam(found, known) {                      // the five who earn most together. known: pairs the player has found, the others stay a secret
+  const L = CHARS.filter(c => found[c.id]).sort((a, b) => RI[b.r] - RI[a.r]).map(c => c.id), P2 = PALS.filter(p => known.includes(p.id) && p.ids.every(id => found[id])); let top = null, pay = -1;
+  for (let m = 0; m < 1 << P2.length; m++) {          // try every mix of pairs, and fill the other places with the best earners
+    const must = P2.filter((_, i) => m >> i & 1).flatMap(p => p.ids); if (must.length > JOBS.length) continue;
+    const t = must.concat(L.filter(id => !must.includes(id)).slice(0, JOBS.length - must.length)), jobs = JOBS.map((_, i) => t[i] || null), w = payTeam(jobs); if (w > pay) { pay = w; top = jobs; }
+  }
+  return top;
+}
+function metFriends() {                               // a pair that works together for the first time, or nothing
+  return PALS.find(q => !X.friends.includes(q.id) && q.ids.every(id => C.jobs.includes(id))) || null;
+}
+function settle(t = nowMs()) {                        // counts the time since last time at the wages of right now, so call it before anyone changes jobs
+  const w = teamWage(), dt = Math.max(0, Math.min(t - C.at, TILL_MS - C.ms)); C.at = t; if (w) { C.sum += w * dt; C.ms += dt; }
+}
+function hire(c) {                                    // a new character takes a free job by itself
+  const i = C.jobs.indexOf(null); if (i < 0 || C.jobs.includes(c.id)) return []; settle(); C.jobs[i] = c.id; return [c.name + ' got a job in your café'];
+}
+function setJob(i, id) {                              // someone already working swaps places
+  adoptPending(false); settle(); const j = id ? C.jobs.indexOf(id) : -1; if (j >= 0) C.jobs[j] = C.jobs[i]; C.jobs[i] = id; saveProgress(); renderCafe(true);
+}
+function collect() {
+  adoptPending(false); settle(); const n = tillKaudi(); if (n < 1) return; W.kaudi += n; C.sum -= n * HOUR; C.ms = 0;
+  if (C.sum < 0) C.sum = 0; saveProgress(); afterChange(); AU.unlock(); AU.ding(); AU.good(); buzz([15, 25, 15]); if (ROOM) ROOM.cheer(); toast('+' + num(n) + ' Kaudi from the café');
+}
+function checkPages() {                               // Gems for a finished rarity, once each
+  const news = []; RAR.forEach(r => { if (r.id === 'special' || X.pages.includes(r.id) || !CHARS.every(c => c.r !== r.id || FOUND[c.id])) return; X.pages.push(r.id); W.gems += CFG.pageGems; news.push('All ' + r.name + ' characters found: +' + CFG.pageGems + ' Gems'); }); return news;
+}
 
 let clkSig = '', clkLast = 0;
-function renderClock(force) {
-  const t = nowMs(), li = lockInfo(t), opened = openedToday(t), sess = Math.min(SESSION_EGGS, sessionNow(t));
-  const total = Object.keys(INV).reduce((a, r) => a + (INV[r] || 0), 0), kind = li ? li.kind : total > 0 ? 'ready' : 'none';
-  const txt = li ? fmt(li.until - t) : total > 0 ? 'Ready to open' : 'No eggs left';
-  const pct = li ? Math.round(Math.min(1, Math.max(0, (t - li.from) / Math.max(1, li.until - li.from))) * 100) : 0;
-  if (S.st === 'wait' && li) { const lbl = LOCK[kind].btn + txt; if (actBtn.textContent !== lbl) actBtn.textContent = lbl; }
-  const sig = [kind, txt, pct, opened, sess, P.ticket].join('|'); if (!force && sig === clkSig) return; clkSig = sig;
-  const pill = $('#clkPill'); pill.textContent = li ? LOCK[kind].pill : kind === 'ready' ? 'Ready' : 'Empty'; pill.className = 'pill ' + kind;
-  $('#clkTime').textContent = txt; $('#clkWhy').textContent = li ? LOCK[kind].why : total < 1 ? 'Games and the shop will bring more eggs.' : P.ticket ? 'Open an egg whenever you like.' : 'Win a quick game to unlock your next egg.';
-  const bar = $('#clkBar'); bar.hidden = !li; bar.style.setProperty('--w', pct + '%');
-  [...$('#clkSession').children].forEach((el, i) => el.classList.toggle('on', i < sess)); $('#clkSessionTxt').textContent = sess + ' of ' + SESSION_EGGS;
-  const days = $('#clkDays'); if (!days.children.length) for (let i = 0; i < DAY_CAP; i++) days.appendChild(document.createElement('i'));
-  [...days.children].forEach((el, i) => el.classList.toggle('on', i < opened)); $('#clkDaysTxt').textContent = opened + ' of ' + DAY_CAP;
+function renderNest() {
+  const busy = !idleNow(), on = S.nest && S.st !== 'empty', sig = P.nest.length + '|' + busy + '|' + on, el = $('#nest'); if (el.dataset.sig === sig) return; el.dataset.sig = sig;
+  el.innerHTML = Array.from({ length: NEST }, (_, i) => i < P.nest.length ? '<button type="button" class="nest-egg" aria-label="Nest egg ' + (i + 1) + '" aria-pressed="' + (on && i === 0) + '"' + (busy ? ' disabled' : '') + '>' + eggSvg('plain') + '</button>' : '<span class="nest-egg none" aria-label="Empty place">' + eggSvg('plain') + '</span>').join('');
 }
-function clockTick(ms) {                              // four times a second: unlock the egg when its time is up and keep the numbers fresh
+function renderClock(force) {
+  const t = nowMs(), li = lockInfo(t), opened = openedToday(t), full = !P.nextAt, left = full ? 0 : P.nextAt - t;
+  const txt = full ? 'Nest is full' : fmt(left), pct = full ? 100 : Math.round(clamp01(1 - left / WARM_MS) * 100);
+  if (S.st === 'wait' && li) { const lbl = waitLabel(); if (actBtn.textContent !== lbl) actBtn.textContent = lbl; }
+  if (S.st === 'empty') $('#emptySub').textContent = 'Next egg in ' + txt + '. Win a game to warm it faster.';
+  const sig = [txt, pct, opened, P.nest.length].join('|'); if (!force && sig === clkSig) return; clkSig = sig;
+  const pill = $('#clkPill'); pill.textContent = P.nest.length + ' of ' + NEST; pill.className = 'pill ' + (P.nest.length ? 'ready' : 'none');
+  $('#clkTime').textContent = txt; $('#clkWhy').textContent = full ? 'Open an egg to make room for the next one.' : 'until the next egg. A new one arrives every ' + CFG.nestHours + ' hours, even while you are away.';
+  const bar = $('#clkBar'); bar.hidden = full; bar.style.setProperty('--w', pct + '%');
+  const days = $('#clkDays'); if (!days.children.length) for (let i = 0; i < DAY_CAP; i++) days.appendChild(document.createElement('i'));
+  [...days.children].forEach((el, i) => el.classList.toggle('on', i < opened)); $('#clkDaysTxt').textContent = opened + ' of ' + DAY_CAP; renderNest();
+}
+function clockTick(ms) {                              // four times a second: let eggs arrive and keep the numbers fresh
   if (!STORE.booted || ms - clkLast < 250) return; clkLast = ms;
   if (STORE.pending && idleNow()) adoptPending(true);
+  if (syncNest()) { saveProgress(); if (S.st === 'empty') { AU.ding(); startNext(); } }
   const li = lockInfo();
-  if (S.st === 'wait') { if (!li) unlockEgg(); else if (li.kind !== S.lockKind) { S.lockKind = li.kind; setHint(LOCK[li.kind].hint); } }
-  else if ((S.st === 'gate' || (S.st === 'foil' && S.peelT === 0)) && !S.preview && li) loadEgg(S.rar, false);      // an untouched egg locks if a timer turns up
-  renderClock(false); renderPlay(false);
+  if (S.st === 'wait') { if (!li) unlockEgg(); }
+  else if (S.st === 'foil' && S.peelT === 0 && !S.preview && li) loadEgg(S.rar, false, S.nest);      // an untouched egg waits once the daily limit is reached
+  renderClock(false); renderPlay(false); renderToday(false); renderCafe(false); if (document.body.dataset.tab === 'cafe') renderGuest(false);
+  if (cafeOn() && !guideOn() && !dlg.open) { const f = metFriends(); if (f) showFriends(f); }
 }
 function commitEgg(r, c) {                            // the egg is used up the moment the character appears, so reloading cannot roll it again
   adoptPending(false);
-  const t = nowMs(), s = sessionNow(t) + 1;
-  INV[r] = Math.max(0, (INV[r] || 0) - 1); FOUND[c.id] = (FOUND[c.id] || 0) + 1;
-  P.opened = openedToday(t) + 1; P.day = dayKey(t); P.session = s; P.startAt = t; P.ticket = false; P.q = 0;
-  if (s >= SESSION_EGGS) { P.kind = 'rest'; P.readyAt = t + REST_MS; } else { P.kind = 'break'; P.readyAt = t + BREAK_MS; }
-  saveProgress(); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop();
-}
-function cutTimer(ms) {                               // takes time off a running break or rest (won games use this)
-  const t = nowMs(); if (P.readyAt <= t) return false;
-  P.readyAt = Math.max(t, P.readyAt - ms); saveProgress(); renderClock(true); return true;
+  const t = nowMs(), i = S.nest ? P.nest.indexOf(r) : -1; S.gotCrumbs = FOUND[c.id] ? CFG.crumbs[r] : 0; X.crumbs += S.gotCrumbs;
+  if (S.nest) { if (i >= 0) P.nest.splice(i, 1); syncNest(t); } else INV[r] = Math.max(0, (INV[r] || 0) - 1);
+  FOUND[c.id] = (FOUND[c.id] || 0) + 1; P.opened = openedToday(t) + 1; P.day = dayKey(t);
+  const tour = guideOn(), job = S.gotCrumbs ? [] : hire(c); S.news = mission('opens').concat(tour ? [] : job, checkPages()); if (tour && X.g % 2 === 0) X.g++; saveProgress(); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop();
 }
 function setOpenedToday(n) { P.day = dayKey(nowMs()); P.opened = Math.max(0, Math.min(99, n)); saveProgress(); renderClock(true); }
 function advanceClock(ms) { clockOffset += ms; renderClock(true); }                // test hook only
@@ -533,16 +600,27 @@ function clean(d) {                                   // anything read back is c
   const rev = toInt(d.rev, 0, 1e9); if (rev === null) return null;
   const inv = {}; Object.keys(RI).forEach(r => { const n = toInt(d.inv[r], 0, 999); if (n !== null) inv[r] = n; });
   const found = {}; if (d.found && typeof d.found === 'object') CHARS.forEach(c => { const v = d.found[c.id], n = typeof v === 'number' && v >= 1 ? toInt(v, 1, 9999) : null; if (n !== null) found[c.id] = n; });
-  const q = d.p && typeof d.p === 'object' ? d.p : {}, lim = Date.now() + REST_MS + MIN;
-  const readyAt = Math.min(lim, toInt(q.readyAt, 0, 4e12) || 0), startAt = Math.min(readyAt, toInt(q.startAt, 0, 4e12) || 0);
-  const kind = q.kind === 'rest' ? 'rest' : (q.kind === 'break' || readyAt) ? 'break' : null;
+  const q = d.p && typeof d.p === 'object' ? d.p : {};
+  const nest = Array.isArray(q.nest) ? { nest: q.nest.filter(r => r in RI).slice(0, NEST), nextAt: toInt(q.nextAt, 0, 4e12) || 0, pity: toInt(q.pity, 0, CFG.nestGuarantee) || 0 } : Object.assign(newNest(), { fresh: true });      // a save from before the nest gets a full one
   const w = d.w && typeof d.w === 'object' ? d.w : {};
-  return { rev, w: { kaudi: toInt(w.kaudi, 0, 1e9) || 0, gems: toInt(w.gems, 0, 1e6) || 0 }, uid: typeof d.uid === 'string' ? d.uid : null, inv, found,
-    p: { day: typeof q.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : '', opened: toInt(q.opened, 0, 99) || 0, session: toInt(q.session, 0, SESSION_EGGS) || 0, kind, startAt, readyAt, ticket: q.ticket === true, q: toInt(q.q, 0, 99) || 0 } };
+  const e = d.x && typeof d.x === 'object' ? d.x : null, X0 = newX(), dayOk = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''), ids = (v, ok) => (Array.isArray(v) ? [...new Set(v)].filter(i => ok.includes(i)) : []);
+  if (!e) CHARS.forEach(c => { if (found[c.id] > 1) X0.crumbs += (found[c.id] - 1) * CFG.crumbs[c.r]; });       // a save from before crumbs existed: old duplicates count too
+  else Object.assign(X0, { crumbs: toInt(e.crumbs, 0, 1e7) || 0, gift: toInt(e.gift, 0, 1e6) || 0, giftDay: dayOk(e.giftDay), mDay: dayOk(e.mDay), opens: toInt(e.opens, 0, 999) || 0, wins: toInt(e.wins, 0, 9999) || 0, duels: toInt(e.duels, 0, 9999) || 0, team: ids(e.team, Object.keys(found)).slice(0, 3), friends: ids(e.friends, PALS.map(p => p.id)),
+    kinds: ids(e.kinds, Object.keys(SUP.games)), done: ids(e.done, CFG.missions.map(m => m.id).concat('all')),
+    deco: ids(e.deco, SUP.guests.map(v => v.deco)), vId: SUP.guests.some(v => v.id === e.vId) ? e.vId : '', vSeen: dayOk(e.vSeen), vDone: dayOk(e.vDone),
+    lv: Object.fromEntries(Object.keys(found).map(id => [id, toInt((e.lv || {})[id], 1, LV.max) || 1]).filter(p => p[1] > 1)),
+    week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)) });
+  const g = e ? toInt(e.g, 0, 9) : null; X0.g = g !== null ? g : Object.keys(found).length ? 9 : 0;          // players from before the guided start never see it
+  const k = d.c && typeof d.c === 'object' && Array.isArray(d.c.jobs) ? d.c : null, C0 = newC();
+  if (k) { const seen = new Set(); C0.jobs = JOBS.map((_, i) => { const id = k.jobs[i]; if (typeof id !== 'string' || !found[id] || seen.has(id)) return null; seen.add(id); return id; }); C0.at = toInt(k.at, 0, 4e12) || 0; C0.ms = toInt(k.ms, 0, TILL_MS) || 0; C0.sum = Math.min(toInt(k.sum, 0, 1e13) || 0, C0.ms * maxWage()); }
+  else { C0.jobs = bestTeam(found, X0.friends); C0.at = nowMs(); }       // a save from before the café: the best characters start work now
+  return { rev, x: X0, c: C0, freshCafe: !k, w: { kaudi: toInt(w.kaudi, 0, 1e9) || 0, gems: toInt(w.gems, 0, 1e6) || 0 }, uid: typeof d.uid === 'string' ? d.uid : null, inv, found,
+    p: { day: typeof q.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : '', opened: toInt(q.opened, 0, 99) || 0, nest: nest.nest, nextAt: nest.nextAt, pity: nest.pity }, freshNest: !!nest.fresh };
 }
-function applyState(d) { INV = Object.assign({ common: 0, uncommon: 0, rare: 0 }, d.inv); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(FOUND, d.found); Object.assign(P, d.p); Object.assign(W, d.w); STORE.rev = d.rev; }
-function freshState() { INV = mkInv(); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(P, { day: '', opened: 0, session: 0, kind: null, startAt: 0, readyAt: 0, ticket: false, q: 0 }); Object.assign(W, { kaudi: 0, gems: 0 }); }
-const docNow = () => ({ v: 1, rev: STORE.rev, uid: STORE.uid, inv: Object.assign({}, INV), w: Object.assign({}, W), found: Object.assign({}, FOUND), p: Object.assign({}, P), savedAt: Date.now() });
+let nestUnsaved = false;                              // a brand new nest is saved once at the start, so its eggs are fixed before anyone peels
+function applyState(d) { INV = Object.assign({ common: 0, uncommon: 0, rare: 0 }, d.inv); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(FOUND, d.found); Object.assign(P, d.p); nestUnsaved = d.freshNest || d.freshCafe; Object.assign(C, d.c); Object.assign(W, d.w); Object.assign(X, d.x); STORE.rev = d.rev; }
+function freshState() { INV = mkInv(); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(P, { day: '', opened: 0 }, newNest(true)); nestUnsaved = true; Object.assign(W, { kaudi: 0, gems: 0 }); Object.assign(X, newX()); Object.assign(C, newC(), { at: nowMs() }); }
+const docNow = () => ({ v: 1, rev: STORE.rev, uid: STORE.uid, inv: Object.assign({}, INV), w: Object.assign({}, W), x: Object.assign({}, X), c: Object.assign({}, C, { jobs: C.jobs.slice() }), found: Object.assign({}, FOUND), p: Object.assign({}, P, { nest: P.nest.slice() }), savedAt: Date.now() });
 function readMirror() { const raw = lsGet(SAVE_KEY); if (!raw) return null; try { return clean(JSON.parse(raw)); } catch (_) { return null; } }
 function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
@@ -616,7 +694,7 @@ window.addEventListener('storage', e => {             // another tab of this pag
 });
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { st: 'foil', rar: 'common', preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, t: 0, shake: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
+const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, t: 0, shake: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
   cardRot: 0, cardPitch: 0, cardV: 0, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: 1, target: null, lastMove: 0, lockKind: null };
 const eggRoot = new T.Group(); scene.add(eggRoot);
 let foilG = null, choc = null, charRoot = null, cardG = null;
@@ -629,45 +707,46 @@ const biteHint = () => S.nb > 1 ? ' (' + (S.bites + 1) + ' of ' + S.nb + ')' : '
 function setHint(s) { hintEl.textContent = s || ''; }
 function setGlow(v) { $('#glow').style.setProperty('--g', v); }
 function setSteps() {
-  const idle = S.st === 'look' || S.st === 'empty' || S.st === 'wait' || S.st === 'gate';
+  const idle = S.st === 'look' || S.st === 'empty' || S.st === 'wait';
   const cur = idle ? -1 : ['foil', 'unwrap'].includes(S.st) ? 0 : ['choc', 'chomp', 'burst'].includes(S.st) ? 1 : 2;
   [0, 1, 2].forEach(i => { const li = $('#st' + i); li.className = i < cur ? 'done' : ''; if (i === cur) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
     li.style.setProperty('--p', (i === 0 && cur === 0 ? S.peel * 100 : i === 1 && cur === 1 ? S.bites / S.nb * 100 : 0) + '%'); });
 }
 function syncAct() {
-  const f = S.st === 'foil', w = S.st === 'wait', q = S.st === 'gate', c = S.st === 'choc' && !S.lock; actBtn.hidden = !(f || w || q || S.st === 'choc'); actBtn.disabled = !(f || q || c);
-  actBtn.classList.toggle('timer', w); actBtn.textContent = w ? waitLabel() : q ? 'Play to unlock' : f ? 'Peel the foil' : 'Take a bite';
+  const f = S.st === 'foil', w = S.st === 'wait', c = S.st === 'choc' && !S.lock; actBtn.hidden = !(f || w || S.st === 'choc'); actBtn.disabled = !(f || c);
+  actBtn.classList.toggle('timer', w); actBtn.textContent = w ? waitLabel() : f ? 'Peel the foil' : 'Take a bite';
 }
 function clearEgg() {
   eggRoot.children.slice().forEach(ch => { eggRoot.remove(ch); ch.traverse(o => { if (o.isMesh && o.geometry && !Object.values(G).includes(o.geometry)) o.geometry.dispose(); }); });
   foilG = choc = null;
 }
-function loadEgg(r, preview) {
-  clearEgg(); const look = !!preview && !TEST, li = preview ? null : lockInfo(), gate = !preview && !li && !P.ticket;      // your own eggs wait for the clock, look-only and test eggs never do          // preview eggs can only be looked at unless test mode is on
-  Object.assign(S, { st: look ? 'look' : li ? 'wait' : gate ? 'gate' : 'foil', lockKind: li ? li.kind : null, rar: r, preview: !!preview, peel: 0, peelT: 0, bites: 0, nb: BITES[r], spots: [], lock: false, anim: null, shake: 0, crk: 0, yaw: 0, yawV: 0 });
+function loadEgg(r, preview, nest) {               // nest: the rarity stays hidden until the foil is peeled
+  nest = !!nest && !preview; stageEl.classList.toggle('night', r === 'special' && !nest); clearEgg(); const look = !!preview && !TEST, li = preview ? null : lockInfo();          // preview eggs can only be looked at unless test mode is on
+  Object.assign(S, { st: look ? 'look' : li ? 'wait' : 'foil', nest, step: 0, rar: r, preview: !!preview, peel: 0, peelT: 0, bites: 0, nb: BITES[r], spots: [], lock: false, anim: null, shake: 0, crk: 0, yaw: 0, yawV: 0 });
   $('#empty').hidden = true; if (!look) { choc = buildChoc(); eggRoot.add(choc); }
-  foilG = buildFoil(r); eggRoot.add(foilG); poseFoil(foilG, 0);
+  foilG = buildFoil(nest ? 'plain' : r); eggRoot.add(foilG); poseFoil(foilG, 0);
   eggRoot.visible = true; eggRoot.scale.setScalar(1); eggRoot.position.set(0, 0, 0);
-  stageEl.style.setProperty('--glow', RAR[RI[r]].glow); setGlow(0);
-  setHint(look ? 'Just a look. Win or buy this egg to open it.' : li ? LOCK[li.kind].hint : gate ? 'Win a quick game to open this egg' : 'Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
+  stageEl.style.setProperty('--glow', nest ? '#FFFFFF' : RAR[RI[r]].glow); setGlow(0);
+  setHint(look ? 'Just a look. Win or buy this egg to open it.' : li ? dayHint : nest ? guideHint() || 'Drag down to peel me!' : 'Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
 }
 function showEmpty() {
-  clearEgg(); Object.assign(S, { st: 'empty', lockKind: null, rar: null, preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, anim: null });
-  eggRoot.visible = false; $('#empty').hidden = false; setGlow(0); setHint(''); setSteps(); syncAct(); updateTray();
+  clearEgg(); Object.assign(S, { st: 'empty', nest: false, step: 0, rar: null, preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, anim: null });
+  stageEl.classList.remove('night'); eggRoot.visible = false; $('#empty').hidden = false; setGlow(0); setHint(''); setSteps(); syncAct(); updateTray();
 }
 
-function startNext(pref) {                    // the next egg you own (the same kind if you still have it), or the empty stage
-  const r = pref && INV[pref] > 0 ? pref : RAR.map(k => k.id).find(k => INV[k] > 0);
-  if (r) loadEgg(r, false); else showEmpty();
+function startNext(pref) {                    // the same kind from the bag if you were opening those, then the nest, then the bag, or the empty stage
+  const bag = RAR.map(k => k.id).find(k => INV[k] > 0);
+  if (pref && !S.nest && INV[pref] > 0) loadEgg(pref, false); else if (P.nest.length) loadEgg(P.nest[0], false, true); else if (bag) loadEgg(bag, false); else showEmpty();
 }
 function refreshAll() {                       // the saved progress changed under us (another device, a reset): redraw everything from it
-  renderTray(); renderFound(); renderPurse(); renderShop(); renderPlay(true); renderClock(true);
+  renderTray(); renderFound(); renderPurse(); renderShop(); renderPlay(true); renderClock(true); renderToday(true); renderCafe(true);
   if (S.preview) updateTray(); else startNext(S.rar);
+  guideShow();
 }
-function unlockEgg() {                        // the timer ran out while you were looking at the egg
-  if (S.st !== 'wait') return; S.st = P.ticket ? 'foil' : 'gate'; S.lockKind = null; S.shake = 1;
-  burstAt(new T.Vector3(0, 0.2, 0.6), RM ? 6 : 18, 'oct', ['#FFC93C', '#fff', FOILS[S.rar].b], 3, 0.07, 0.9, 2, 1);
-  AU.ding(); buzz([20, 30, 20]); setHint(P.ticket ? 'Your egg is ready. Drag down to peel the foil' : 'The wait is over. Win a quick game to open this egg'); setSteps(); syncAct(); updateTray();
+function unlockEgg() {                        // a new day started while you were looking at the egg
+  if (S.st !== 'wait') return; S.st = 'foil'; S.shake = 1;
+  burstAt(new T.Vector3(0, 0.2, 0.6), RM ? 6 : 18, 'oct', ['#FFC93C', '#fff'], 3, 0.07, 0.9, 2, 1);
+  AU.ding(); buzz([20, 30, 20]); setHint('A new day. Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
 }
 function pokeLocked() { S.shake = Math.min(1, S.shake + 0.55); AU.tick(); buzz(8); }      // a tap on a locked egg: it wiggles and stays shut
 
@@ -676,15 +755,23 @@ function onDrag(dx, dy) {
   if (S.st === 'foil') {
     const spd = Math.abs(dx) + Math.abs(dy); S.peelT = Math.min(1, S.peelT + (Math.max(0, dy) + 0.4 * Math.abs(dx)) / (VH * 0.6));
     S.crk = Math.max(S.crk, Math.min(1, spd / 22)); S.shake = Math.min(1, S.shake + spd * 0.01); if (Math.abs(dx) > Math.abs(dy)) S.yawV += dx * 0.02;
-    if (S.peelT > 0.45) setHint('Keep going'); updateTray();
-  } else if (S.st === 'choc' || S.st === 'look' || S.st === 'wait' || S.st === 'gate') S.yawV += dx * 0.02;
+    if (S.peelT > 0.45 && !S.nest) setHint('Keep going'); updateTray();
+  } else if (S.st === 'choc' || S.st === 'look' || S.st === 'wait') S.yawV += dx * 0.02;
   else if (S.st === 'reveal') dragReveal(dx, dy);
 }
 function pushPeel(a) { S.peelT = Math.min(1, S.peelT + a); S.crk = 1; S.shake = Math.min(1, S.shake + 0.4); AU.tick(); buzz(8); updateTray(); }
+const shiftAt = i => 0.07 + 0.06 * i;      // how far the foil is peeled when it turns into rarity i
+function stepFoil() {                         // climbs one rarity at a time and stops at the real one, so every change is good news
+  while (S.nest && S.step <= RI[S.rar] && S.peel >= shiftAt(S.step)) {
+    const i = S.step++, R = RAR[i]; wrapFoil(foilG, R.id); stageEl.style.setProperty('--glow', R.glow); setGlow(0.25 + i * 0.1); setHint(R.name + (i ? '!' : ''));
+    AU.note(392 * Math.pow(2, i / 6)); buzz(10 + i * 6); S.shake = Math.min(1, 0.3 + i * 0.12); if (R.id === 'special') stageEl.classList.add('night');
+    if (i) burstAt(new T.Vector3(0, 0.3, 0.7), Math.round((RM ? 3 : 7) + i * (RM ? 1 : 5)), 'oct', [R.glow, '#fff', R.hex], 2.6 + i * 0.35, 0.07, 0.8, 3, 1);
+  }
+}
 function finishPeel() {
   S.st = 'unwrap'; S.anim = { k: 'fly', t: 0 }; AU.crinkle(0); AU.rip(); buzz(30); foilG.userData.mat.transparent = true;
   const p = new T.Vector3(); burstAt(p.set(0, 0.2, 0.6), RM ? 8 : 26, 'tet', [FOILS[S.rar].a, FOILS[S.rar].b, '#fff', '#FFC93C'], 3.2, 0.08, 1.1, 5, 1.2);
-  setHint(''); setSteps(); syncAct();
+  setHint(S.nest ? RAR[RI[S.rar]].name + ' egg' : ''); setSteps(); syncAct();
 }
 function stepFly(dt) {
   const a = S.anim; a.t += dt; const k = clamp01(a.t / 0.75), d = foilG.userData;
@@ -741,21 +828,26 @@ function stepBurst(dt) {
 
 /* ---------- the reveal pops up full screen: character, name for 2s, then the spinning card ---------- */
 function reveal(view) {                         // view: a character from the album, nothing is opened or saved
-  const L = CHARS.filter(c => c.r === S.rar), c = view || L[randInt(L.length)], ri = RI[c.r];
+  const all = CHARS.filter(c => c.r === S.rar), miss = all.filter(c => !FOUND[c.id]), L = (S.rar === 'special' || guideOn()) && miss.length ? miss : all, c = view || guidePick() || L[randInt(L.length)], ri = RI[c.r];
   S.ch = c; S.isNew = !FOUND[c.id]; S.st = 'reveal'; S.rt = 0; S.cardOn = false; S.nameOut = false;
-  S.view = !!view; stageEl.style.setProperty('--glow', RAR[ri].glow);
+  S.view = !!view; stageEl.classList.toggle('night', c.r === 'special'); stageEl.style.setProperty('--glow', RAR[ri].glow);
   if (!S.preview && !view) commitEgg(S.rar, c);          // the egg is used up now, and the break starts now, so reloading cannot roll it again
   Object.assign(S, { cardRot: 0, cardPitch: 0, cardV: RM ? 0 : 0.9, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: RM ? 0 : 1, target: null });
   eggRoot.visible = false; $('#flash').classList.remove('on'); void $('#flash').offsetWidth; $('#flash').classList.add('on');
   const base = new T.Vector3(0, 0.3, 0); burstAt(base, RM ? 10 : 26, 'box', ['#5A2E1A', '#7B4528', '#9A5E36'], 4.2, 0.13, 1.3, 8, 1.6);
   burstAt(base, Math.round(RAR[ri].sparks * (RM ? 0.4 : 1)), 'oct', [RAR[ri].glow, '#fff', '#FFC93C', RAR[ri].hex], 5.5, 0.1, 1.5, 3, 1.2);
   charRoot = buildChar(c); charRoot.position.y = PED_TOP + 0.02; charRoot.scale.setScalar(0.01); scene.add(charRoot); S.cyaw = 0; S.cyawV = 0;
-  cardG = buildCard(c); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG);
+  cardG = buildCard(boost(c)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG);
   stageEl.classList.add('popup'); document.body.classList.add('lock'); stageEl.setAttribute('role', 'dialog'); stageEl.setAttribute('aria-modal', 'true'); requestAnimationFrame(fit);
   $('#npName').textContent = c.name; const p = $('#npPill'); p.textContent = RAR[ri].name; p.className = 'pill ' + c.r; np.hidden = true; np.classList.remove('out'); void np.offsetWidth; np.hidden = false;
   $('#rvName').textContent = c.name; $('#rvPill').textContent = RAR[ri].name; $('#rvPill').className = 'pill ' + c.r; $('#rvLore').textContent = c.kind + '. ' + c.lore;
-  const rn = $('#rvNew'); rn.textContent = S.preview ? 'Test egg' : 'New'; rn.hidden = S.view || (!S.preview && !S.isNew);
+  const rn = $('#rvNew'); rn.textContent = S.preview ? 'Test egg' : S.isNew ? 'New' : '+' + crumbTxt(S.gotCrumbs || 0); rn.hidden = S.view; syncLv();
   $('#closeBtn').hidden = false; $('#revealBar').hidden = true; setHint(''); setGlow(1); setSteps(); syncAct(); AU.pop(); AU.reveal(ri); setTimeout(() => AU.ding(), 140); buzz([30, 40, 60]); setTimeout(() => $('#closeBtn').focus({ preventScroll: true }), 60);
+}
+function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = !(S.view && FOUND[c.id]); if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
+function dropModels() { [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null; }
+function redress() {                                  // the character on show got a new level: same place, new outfit and card
+  if (S.st !== 'reveal') return; dropModels(); charRoot = buildChar(S.ch); charRoot.position.y = PED_TOP + 0.02; scene.add(charRoot); cardG = buildCard(boost(S.ch)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG); syncLv();
 }
 function pickTarget(cx, cy) {      // what did the finger land on: the card, the character, or nothing
   const rect = canvas.getBoundingClientRect(); ndc.set((cx - rect.left) / rect.width * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1); rc.setFromCamera(ndc, cam);
@@ -784,6 +876,7 @@ function stepReveal(dt) {
   S.rt += dt; const e = clamp01(S.rt / 0.75); charRoot.scale.setScalar(Math.max(0.01, backOut(e)));
   S.cyaw += S.cyawV * dt; S.cyawV *= Math.pow(0.06, dt);
   const mv = RM ? 0 : 1, intro = (1 - easeIO(e)) * TAU * mv; charRoot.rotation.y = S.cyaw + intro + Math.sin(S.t * 0.8) * 0.22 * mv; charRoot.position.y = PED_TOP + 0.02 + Math.abs(Math.sin(S.t * 2.2)) * 0.05 * mv;
+  if (charRoot.userData.orbit) charRoot.userData.orbit.rotation.y = S.t * 0.9 * mv;
   const sq = Math.sin(S.t * 4.4) * 0.012 * mv; charRoot.scale.x *= 1 + sq; charRoot.scale.y *= 1 - sq;
   if (S.rt > 2.0 && !S.nameOut) { S.nameOut = true; np.classList.add('out'); setTimeout(() => { np.hidden = true; np.classList.remove('out'); }, 420); }
   if (S.rt > 2.25 && !S.cardOn) { S.cardOn = true; S.ct = 0; $('#revealBar').hidden = false; setHint('Drag the card or the character to turn them'); AU.ding(); }
@@ -804,17 +897,151 @@ function stepReveal(dt) {
 function closeReveal() {
   if (S.st !== 'reveal') return;
   S.cardHeld = false; S.target = null;
-  [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null;
+  dropModels();
   stageEl.classList.remove('popup'); document.body.classList.remove('lock'); stageEl.removeAttribute('role'); stageEl.removeAttribute('aria-modal');
   np.hidden = true; $('#revealBar').hidden = true; $('#closeBtn').hidden = true; requestAnimationFrame(fit);
+  if (S.news && S.news.length) toast(S.news.join('. ')); S.news = null;
   if (S.view) { S.view = false; const k = S.back; if (k.preview) loadEgg(k.rar, true); else startNext(k.rar); return; }
   if (S.preview) loadEgg(S.rar, true); else startNext(S.rar);
-  canvas.focus({ preventScroll: true });
+  canvas.focus({ preventScroll: true }); if (guideOn()) guideShow();
 }
+/* ---------- the café on screen ---------- */
+let ROOM = null, bubT = 0, bubId = null, guestIds = [];
+const cafeOn = () => document.body.dataset.tab === 'cafe' && S.st !== 'reveal';
+function roomSync() {                                 // who works, and up to three others who drop by
+  if (!ROOM) { ROOM = SUP.makeCafe({ T, part, G, buildChar, INKC, RM, font: FD, look: c => tier(c.id) }); ROOM.fit(cam.aspect); }
+  const free = CHARS.filter(c => FOUND[c.id] && !C.jobs.includes(c.id)).map(c => c.id); guestIds = guestIds.filter(id => free.includes(id));
+  const v = guestHere(), room = v ? 2 : 3; guestIds.length = Math.min(guestIds.length, room);
+  while (guestIds.length < Math.min(room, free.length)) { const id = free[randInt(free.length)]; if (!guestIds.includes(id)) guestIds.push(id); }
+  ROOM.set(C.jobs.map(id => (id ? CH[id] : null)), guestIds.map(id => CH[id]).concat(v ? [{ id: v.id, name: v.name, mark: true }] : []), guideOn()); ROOM.decor(X.deco);
+}
+function stageMode() {
+  const on = cafeOn(); if (stageEl.classList.contains('cafe') === on) return; stageEl.classList.toggle('cafe', on); $('#cafeHud').hidden = !on; $('#bubble').hidden = true; bubId = null;
+  canvas.setAttribute('aria-label', on ? 'Your café. Tap a character to say hello.' : 'Egg. Drag down to peel the foil, tap to bite the chocolate.'); if (on) roomSync();
+}
+function say3d(id, line, secs) { ROOM.hop(id); bubId = id; bubT = secs || 3.2; const b = $('#bubble'); b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = CH[id].name; b.lastChild.textContent = line || CH[id].lore; b.hidden = false; AU.pop(); buzz(12); }
+function chat(id) {                                   // the usual line, a hint about a best friend, or a word to the friend who is here
+  const p = palOf(id), known = p && X.friends.includes(p.id); if (p && !guideOn() && randInt(2)) say3d(id, !known ? p.hint[id] : C.jobs.includes(id) && C.jobs.includes(friendOf(id)) ? p.line[id] : ''); else say3d(id);
+}
+function showFriends(p, then) {                       // only now the pair counts as found
+  X.friends = X.friends.concat(p.id); saveProgress(); renderCafe(true);
+  const pay = p.ids.reduce((a, id) => a + payOf(id, C.jobs), 0), was = p.ids.reduce((a, id) => a + wageOf(id), 0); dlgDone = then || null; AU.reveal(3); buzz([20, 30, 40]); if (ROOM) ROOM.cheer();
+  openDlg('Best friends', '<div class="win"><div class="du-team pals">' + p.ids.map(id => '<img alt="" src="' + shot(CH[id]) + '">').join('<b aria-hidden="true">♥</b>') + '</div><h3>Best friends!</h3><p><b>' + CH[p.ids[0]].name + ' and ' + CH[p.ids[1]].name + '</b><br>' + p.title + '</p><p>Together they earn ' + cents(pay) + ' Kaudi an hour instead of ' + was + '.</p><button class="btn primary" type="button" id="dClose">Lovely</button></div>');
+  onDlg('#dClose', () => dlg.close()).focus();
+}
+function cafeTap(x, y) {
+  const r = canvas.getBoundingClientRect(); ndc.set((x - r.left) / r.width * 2 - 1, -((y - r.top) / r.height) * 2 + 1); const h = ROOM.pick(ndc); if (!h) return;
+  if (h.char && h.char.startsWith('g_')) { AU.unlock(); ROOM.hop(h.char); askGuest(); } else if (h.char) chat(h.char); else if (C.jobs[h.job]) chat(C.jobs[h.job]); else if (!guideOn()) pickWorker(h.job);
+}
+function stepCafe(dt) {
+  ROOM.step(dt, S.t); if (!bubId) return; bubT -= dt; const p = ROOM.head(bubId), b = $('#bubble'); if (bubT <= 0 || !p) { bubId = null; b.hidden = true; return; }
+  const w = stageEl.clientWidth, half = b.offsetWidth / 2 + 8; b.style.left = Math.max(half, Math.min(w - half, p.x * w)) + 'px'; b.style.top = Math.max(b.offsetHeight + 8, p.y * stageEl.clientHeight) + 'px';
+}
+let cafeSig = '';
+function renderCafe(force) {
+  const t = nowMs(), extra = Math.max(0, Math.min(t - C.at, TILL_MS - C.ms)), w = teamWage(), used = C.ms + (w ? extra : 0), n = Math.floor((C.sum + w * extra) / HOUR), full = used >= TILL_MS;
+  const dot = $('#cafeDot'); dot.hidden = !(full && n > 0); if (document.body.dataset.tab !== 'cafe') return;
+  const left = fmt(Math.ceil((TILL_MS - used) / 60e3) * 60e3).replace(/:00$/, ''), sig = [n, w, full, left, C.jobs.join()].join('|'); if (!force && sig === cafeSig) return;
+  const jobsChanged = force || sig.split('|')[4] !== cafeSig.split('|')[4]; cafeSig = sig;
+  $('#tillN').innerHTML = COIN + num(n); const pill = $('#tillPill'); pill.textContent = full ? 'Full' : num(w) + ' an hour'; pill.className = 'pill ' + (full ? 'break' : 'ready');
+  $('#tillWhy').textContent = !w ? 'Open an egg, and whoever is inside starts working here.' : full ? 'The till is full. Collect it so your team can keep earning.' : 'Full in ' + left + ' (hours:minutes). Your team keeps earning while you are away.';
+  $('#tillBar').style.setProperty('--w', Math.round(used / TILL_MS * 100) + '%'); const b = $('#tillBtn'); b.disabled = n < 1; b.innerHTML = n < 1 ? 'Earning Kaudi' : 'Collect&nbsp;' + money(n);
+  if (!jobsChanged) return;
+  $('#jobs').innerHTML = JOBS.map((j, i) => { const c = C.jobs[i] && CH[C.jobs[i]]; return '<li><button type="button" data-job="' + i + '"><span class="face"' + (c ? ' style="background:' + RAR[RI[c.r]].hex + '"><img alt="" src="' + shot(c) + '">' : '>+') + '</span><span><b>' + j + '</b><small>' + (c ? c.name + (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.includes(friendOf(c.id)) ? ' <em class="pal">♥ with ' + CH[friendOf(c.id)].name + '</em>' : '') : 'Nobody yet') + '</small></span>' + (c ? '<span class="cost">' + COIN + payOf(c.id, C.jobs) + '<small>/h</small></span>' : '<span></span>') + '</button></li>'; }).join('');
+  const best = payTeam(bestTeam(FOUND, X.friends)); $('#friendSub').textContent = 'Best friends found: ' + X.friends.length + ' of ' + PALS.length + '. They earn ' + Math.round(CFG.friendBonus * 100) + '% more while both are working. Tap someone in the café, they may drop a hint.'; $('#bestBtn').disabled = best <= w; $('#bestBtn').textContent = best <= w ? 'Your best team is working' : 'Send in the best team';
+  if (ROOM) roomSync();
+}
+function pickWorker(i) {
+  const L = CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[b.r] - RI[a.r]), now = C.jobs[i];
+  if (!L.length) { toast('Open an egg first to meet someone'); return; }
+  openDlg(JOBS[i], '<div class="panel-head"><h3>' + JOBS[i] + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="alb-grid pickers">' + L.map(c => { const j = C.jobs.indexOf(c.id); return '<button class="alb" type="button" data-w="' + c.id + '" aria-pressed="' + (j === i) + '" style="background:' + RAR[RI[c.r]].hex + ';color:#3A1C12"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span><small>' + (j === i ? 'Works here' : j >= 0 ? 'Swap' : (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.some((id, k) => k !== i && id === friendOf(c.id)) ? '♥ ' : '') + CFG.wage[c.r] + ' an hour') + '</small></button>'; }).join('') + '</div>' + (now ? '<button class="btn" type="button" id="dRest">Give ' + CH[now].name + ' a rest</button>' : ''));
+  onDlg('#dClose', () => dlg.close()); onDlg('#dRest', () => { setJob(i, null); dlg.close(); });
+  dlgB.querySelector('.pickers').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (!b) return; if (b.dataset.w !== now) setJob(i, b.dataset.w); dlg.close(); if (cafeOn() && ROOM) say3d(b.dataset.w); });
+}
+
+/* ---------- the weekly guest: one riddle a week, and a decoration for the right answer. A guest who was missed comes back another week ---------- */
+const GUESTS = SUP.guests, fits = (v, ids) => (v.pals ? PALS.some(p => p.ids.every(id => ids.includes(id))) : ids.every(id => v.ok.includes(id))), weekLeft = () => { const d = new Date(nowMs()); return 7 - (d.getDay() + 6) % 7; };
+function guestNow() {                                 // this week's guest, chosen once a week: one the player can already answer, or nearly
+  const wk = weekKey(); if (X.vId && wk <= X.vSeen) return GUESTS.find(v => v.id === X.vId);
+  const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : v.ok.filter(id => FOUND[id]).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
+  const v = L.find(q => have(q) >= q.need - 1) || L.slice().sort((a, b) => have(b) - have(a))[0]; X.vId = v.id; X.vSeen = wk; return v;       // saved together with the next thing the player does
+}
+const guestDone = () => X.vDone >= weekKey(), guestHere = () => (guideOn() || Object.keys(FOUND).length < 3 || guestDone() ? null : guestNow());
+let guestSig = '';
+function renderGuest(force) {
+  const on = !guideOn() && Object.keys(FOUND).length >= 3, v = on ? guestNow() : null, done = guestDone(), days = weekLeft(), sig = [on, v && v.id, done, days, X.deco.length].join('|'); if (!force && sig === guestSig) return; const same = sig === guestSig; guestSig = sig;
+  $('#guestPanel').hidden = !on; if (!on) return; const when = days === 1 ? 'tomorrow' : 'in ' + days + ' days';
+  $('#guestPill').textContent = done ? 'Next ' + when : days === 1 ? 'Last day' : days + ' days left'; $('#guestPic').src = shot(v); $('#guestName').textContent = v.name;
+  $('#guestText').textContent = done ? 'Went home happy. Somebody new comes by ' + when + '.' : v.story; $('#guestBtn').hidden = done; $('#guestBtn').textContent = 'Hear the riddle';
+  $('#decoSub').textContent = 'Decorations: ' + X.deco.length + ' of ' + GUESTS.length + (X.deco.length ? '. ' + GUESTS.filter(q => X.deco.includes(q.deco)).map(q => q.gives).join(', ') + '.' : '. Each guest leaves one in your café.'); if (!same && ROOM && cafeOn()) roomSync();
+}
+function askGuest() {
+  const v = guestHere(); if (!v || stopGame) return; let pick = []; const L = CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[a.r] - RI[b.r]);
+  openDlg(v.name, '<div class="panel-head"><h3>' + v.name + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="ou-desk vd"><div class="ou-face"><img alt="" src="' + shot(v) + '"></div><div class="ou-bub vg" id="vSay" role="status"><span>' + v.story + '</span><b>' + v.ask + '</b></div></div><div class="alb-grid pickers" id="vPick">'
+    + L.map(c => '<button class="alb" type="button" data-v="' + c.id + '" aria-pressed="false" style="background:' + RAR[RI[c.r]].hex + ';color:#3A1C12"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span></button>').join('') + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="vGo"></button></div>');
+  const say = (s, b, cls) => { const e = $('#vSay'); e.className = 'ou-bub vg ' + (cls || ''); e.innerHTML = '<span></span><b></b>'; e.firstChild.textContent = s; e.lastChild.textContent = b; };
+  const draw = () => { dlgB.querySelectorAll('[data-v]').forEach(b => b.setAttribute('aria-pressed', pick.includes(b.dataset.v))); const go = $('#vGo'); go.disabled = pick.length < v.need; go.textContent = pick.length < v.need ? 'Pick ' + (v.need - pick.length) + (pick.length ? ' more' : ' characters') : 'Here they are!'; };
+  $('#vPick').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; const id = b.dataset.v; pick = pick.includes(id) ? pick.filter(x => x !== id) : pick.concat(id).slice(-v.need); AU.tick(); draw(); });      // one too many pushes the oldest out
+  onDlg('#dClose', () => dlg.close()); draw(); dlg.scrollTop = 0;
+  onDlg('#vGo', () => {
+    if (pick.length < v.need) return; if (fits(v, pick)) { guestHappy(v, pick); return; }
+    AU.bad(); buzz(20); const good = v.pals ? [] : pick.filter(id => v.ok.includes(id)), names = pick.map(id => CH[id].name);
+    say(v.pals ? names.join(' and ') + ' are lovely, but not best friends.' : good.length ? CH[good[0]].name + ' is just right! But ' + CH[pick.find(id => !good.includes(id))].name + ' is not what I am looking for.' : 'Hmm, neither ' + names.join(' nor ') + '.', v.ask + ' I am here ' + (weekLeft() === 1 ? 'until tonight.' : 'for ' + weekLeft() + ' more days.'), 'no'); pick = good; draw(); dlg.scrollTop = 0;
+  });
+}
+function guestHappy(v, pick) {
+  adoptPending(false); if (guestDone()) { dlg.close(); return; } const fresh = !X.deco.includes(v.deco); X.vDone = weekKey(); X.vId = v.id; X.vSeen = weekKey(); if (fresh) X.deco = X.deco.concat(v.deco); else X.crumbs += CFG.guestCrumbs; saveProgress(); renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
+  dlgDone = () => { if (fresh) { setTab('cafe'); if (ROOM) ROOM.cheer(); AU.ding(); } };
+  openDlg('Thank you', '<div class="win"><div class="du-team pals three">' + '<img alt="" src="' + shot(CH[pick[0]]) + '"><img alt="" src="' + shot(v) + '"><img alt="" src="' + shot(CH[pick[1]]) + '"></div><h3>' + v.name + ' is happy!</h3><p>' + (fresh ? v.thanks : 'You did it again! Your café already has everything I own, so take these.') + '</p><p class="lv-new"><b>' + (fresh ? 'New: ' + v.gives : '+' + crumbTxt(CFG.guestCrumbs)) + '</b></p><button class="btn primary" type="button" id="dClose">' + (fresh ? 'See it in the café' : 'Thank you') + '</button></div>');
+  onDlg('#dClose', () => dlg.close()).focus();
+}
+
+/* ---------- the guided start: only for a brand new game. Even steps open an egg, odd steps happen in the café.
+   0 first egg in the dark, 1 the lights go on, 2 an egg that changes colour, 3 a first game, 4 third egg, 5 the torn photo, 9 over ---------- */
+const guideOn = () => X.g < 9, wait = ms => new Promise(r => setTimeout(r, ms));
+const guideHint = () => ({ 0: 'Peel me', 2: 'Peel slowly. My foil can change colour!', 4: 'One more. Who is it this time?' })[X.g] || '';
+function guidePick() {                                // the story chooses two of the three: the first is Baku or Nibbin, the third is the best friend of someone already here
+  if (!guideOn() || S.preview || !S.nest) return null; const L = CHARS.filter(c => c.r === S.rar && !FOUND[c.id] && (X.g === 0 ? PALS[0].ids.includes(c.id) : X.g === 4 && FOUND[friendOf(c.id)])); return L.length ? L[randInt(L.length)] : null;
+}
+let guideRun = 0;                                     // goes up whenever the step changes, so an old scene stops by itself
+function guideTo(n) { X.g = n; saveProgress(); guideShow(); }
+function guideCard(title, text, label, fn) {
+  $('#guideT').textContent = title; $('#guideP').textContent = text; const b = $('#guideBtn'); b.textContent = label; b.onclick = () => { AU.unlock(); fn(); }; $('#guide').hidden = false; b.focus({ preventScroll: true });
+}
+function guideShow() {                                // puts the screen in the state of the saved step, also after a reload
+  const run = ++guideRun, on = guideOn(), b = document.body; $('#guide').hidden = true; $('#skipBtn2').hidden = !on; stageEl.classList.remove('lit');
+  b.classList.toggle('dim', X.g < 2); if (on) b.dataset.guide = X.g; else delete b.dataset.guide;
+  if (!on || S.st === 'reveal') return;
+  if (X.g % 2 === 0) { if (!totalEggs() || lockInfo()) { guideEnd(); return; } setTab('eggs'); if (idleNow()) startNext(); return; }
+  const team = C.jobs.filter(Boolean); if (!team.length) { guideEnd(); return; } setTab('cafe'); guideScene(X.g, team, () => run === guideRun);
+}
+async function guideScene(step, team, still) {
+  const who = team[Math.min(step === 1 ? 0 : step === 3 ? 1 : 2, team.length - 1)], name = CH[who].name; await wait(700); if (!still()) return;
+  if (step === 1) {
+    say3d(who, 'Hello? Why is it so dark in here?', 2.4); await wait(2500); if (!still()) return;
+    document.body.classList.remove('dim'); stageEl.classList.add('lit'); AU.ding(); AU.reveal(2); buzz([20, 30, 20]); say3d(who, 'Found the switch! I will start on the chocolate.', 4.5); await wait(1500); if (!still()) return;
+    guideCard('Your café is open', 'Everyone who belongs here is wrapped inside a chocolate egg. Bring them home!', 'Open the next egg', () => guideTo(2));
+  } else if (step === 3) {
+    say3d(who, 'Smells good in here. I am staying!', 3.5); await wait(1300); if (!still()) return;
+    guideCard('Your team earns Kaudi', 'They keep working while you are away. A new egg arrives every ' + CFG.nestHours + ' hours, and winning a game brings it ' + mins(CFG.play.warmMinutes) + ' closer.', 'Play a quick game', () => { dlgDone = () => { if (X.g === 3) guideTo(4); }; startGame('beat'); });
+  } else {
+    const f = metFriends(); if (f) { say3d(who, f.line[who], 3); await wait(2300); if (!still()) return; await new Promise(r => showFriends(f, r)); await wait(500); if (!still()) return; }
+    say3d(who, 'Look what I found behind the oven!', 2.6); await wait(2600); if (!still()) return; guidePhoto();
+  }
+}
+function guidePhoto() {                               // the reason to keep opening eggs
+  const lost = ['takku', 'ary'].filter(id => !FOUND[id]), half = (id, side) => '<i class="' + side + (FOUND[id] ? '' : ' lost') + '"><img alt="" src="' + shot(CH[id]) + '"></i>';
+  if (dlg.open) return; dlgDone = guideEnd;
+  openDlg('A torn photo', '<div class="win"><div class="photo" role="img" aria-label="A torn photo of Takku and Ary">' + half('takku', 'l') + half('ary', 'r') + '</div><h3>' + (lost.length === 2 ? 'They are still out there' : lost.length ? CH[lost[0]].name + ' is still out there' : 'Together again') + '</h3><p>Takku and Ary ran this café, until their chocolate machine went pop and wrapped everyone in an egg. ' + (lost.length ? 'Any egg in your nest could be the one.' : 'You found them both!') + '</p><button class="btn primary" type="button" id="dClose">' + (lost.length ? 'I will find them' : 'Lovely') + '</button></div>');
+  onDlg('#dClose', () => dlg.close()).focus();
+}
+function guideEnd() { if (!guideOn()) return; const all = X.g === 5; guideTo(9); setTab(document.body.dataset.tab); toast(all && giftReady() ? 'Your first daily gift is waiting under Nest' : 'Your café is yours now'); }
+
 /* ---------- purse, mini games, shop, chests, album ---------- */
-const COIN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="12" rx="8" ry="10" fill="#FFF1D6" stroke="#12313A" stroke-width="2.4"/><path d="M12 4.500c-2 3-2 12 0 15" fill="none" stroke="#12313A" stroke-width="2.200" stroke-linecap="round"/><path d="M8 8h2.600M7.300 12h3M8 16h2.600M13.500 8H16M13.500 12h3.200M13.500 16H16" stroke="#C98A3A" stroke-width="1.800" stroke-linecap="round"/></svg>';
-const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3.500h10l5 6L12 21 2 9.500Z" fill="#B58CFF" stroke="#12313A" stroke-width="2.400" stroke-linejoin="round"/><path d="M2.500 9.500h19M7.500 9.500 12 20l4.500-10.500L12 4Z" fill="#E6D4FF" stroke="#12313A" stroke-width="1.600" stroke-linejoin="round"/></svg>';
-const CHEST = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M5 22c0-9 5-14 12-14h14c7 0 12 5 12 14Z" fill="#D9793A" stroke="#12313A" stroke-width="3" stroke-linejoin="round"/><rect x="5" y="22" width="38" height="19" rx="3" fill="#B45F28" stroke="#12313A" stroke-width="3"/><path d="M14 9v32M34 9v32" stroke="#FFC93C" stroke-width="4"/><rect x="19" y="18" width="10" height="11" rx="2.500" fill="#FFC93C" stroke="#12313A" stroke-width="3"/></svg>';
+const COIN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="12" rx="8" ry="10" fill="#FFF1D6" stroke="#3A1C12" stroke-width="2.4"/><path d="M12 4.500c-2 3-2 12 0 15" fill="none" stroke="#3A1C12" stroke-width="2.200" stroke-linecap="round"/><path d="M8 8h2.600M7.300 12h3M8 16h2.600M13.500 8H16M13.500 12h3.200M13.500 16H16" stroke="#C98A3A" stroke-width="1.800" stroke-linecap="round"/></svg>';
+const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3.500h10l5 6L12 21 2 9.500Z" fill="#B58CFF" stroke="#3A1C12" stroke-width="2.400" stroke-linejoin="round"/><path d="M2.500 9.500h19M7.500 9.500 12 20l4.500-10.500L12 4Z" fill="#E6D4FF" stroke="#3A1C12" stroke-width="1.600" stroke-linejoin="round"/></svg>';
+const CHEST = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M5 22c0-9 5-14 12-14h14c7 0 12 5 12 14Z" fill="#D9793A" stroke="#3A1C12" stroke-width="3" stroke-linejoin="round"/><rect x="5" y="22" width="38" height="19" rx="3" fill="#B45F28" stroke="#3A1C12" stroke-width="3"/><path d="M14 9v32M34 9v32" stroke="#FFC93C" stroke-width="4"/><rect x="19" y="18" width="10" height="11" rx="2.500" fill="#FFC93C" stroke="#3A1C12" stroke-width="3"/></svg>';
+const CRUMB = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="#B27648" stroke="#3A1C12" stroke-width="2.2" stroke-linejoin="round"><path d="M4 9l6-5 5 3-1 6-7 1Z"/><path d="M14 15l5-2 3 4-4 4-5-2Z"/><path d="M4 18l3-1 2 2-2 3-3-1Z"/></g></svg>';
 const num = n => n.toLocaleString('en-US');
 const money = n => '<span class="cost">' + COIN + num(n) + '<span class="sr"> Kaudi</span></span>', gems = n => '<span class="cost">' + GEM + num(n) + '<span class="sr"> Gems</span></span>';
 const FACES = RAR.map(r => ({ name: r.name + ' egg', svg: eggSvg(r.id) })).concat([{ name: 'Kaudi', svg: COIN }, { name: 'Gem', svg: GEM }, { name: 'Chest', svg: CHEST }]);
@@ -823,87 +1050,151 @@ function randInt(n) {                                 // fair whole number from 
 }
 const between = ([a, b]) => a + randInt(b - a + 1);
 function pickW(w) { const ks = Object.keys(w); let x = randInt(ks.reduce((s, k) => s + w[k], 0)); for (const k of ks) { if (x < w[k]) return k; x -= w[k]; } return ks[0]; }
-const totalEggs = () => RAR.reduce((a, r) => a + (INV[r.id] || 0), 0);
+const totalEggs = () => P.nest.length + RAR.reduce((a, r) => a + (INV[r.id] || 0), 0);
 
 let toastT = 0;
 function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
 function setTab(name) {
   document.body.dataset.tab = name; document.querySelectorAll('.view').forEach(v => { v.hidden = v.dataset.view !== name; });
   document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (name === 'album') renderFound(); window.scrollTo(0, 0); fit();
+  if (name === 'album') renderFound(); window.scrollTo(0, 0); stageMode(); fit(); if (name === 'cafe') { renderCafe(true); renderGuest(false); }
 }
 function renderPurse() { $('#purseK').innerHTML = COIN + num(W.kaudi) + '<span class="sr"> Kaudi</span>'; $('#purseG').innerHTML = GEM + num(W.gems) + '<span class="sr"> Gems</span>'; }
 function afterChange() {                              // eggs or money changed: redraw everything that shows them
-  renderPurse(); renderShop(); updateTray(); renderClock(true); renderPlay(true); if (S.st === 'empty' && totalEggs() > 0) startNext();
+  renderPurse(); renderShop(); updateTray(); renderClock(true); renderPlay(true); renderToday(true); renderCafe(true); if (S.st === 'empty' && totalEggs() > 0) startNext();
 }
 
-/* which game is on offer right now, or why there is none */
-function playCtx() {
-  const li = lockInfo();
-  if (li && li.kind !== 'day') { const c = CFG[li.kind], left = c.plays - P.q; return left > 0 ? { mode: li.kind, hard: !!c.hard, left, cfg: c } : null; }
-  if (li) return null;
-  if (totalEggs() < 1) return W.kaudi < CFG.eggPrice.common ? { mode: 'earn', hard: false, cfg: CFG.earn } : null;
-  return P.ticket ? null : { mode: 'gate', hard: false, cfg: CFG.gate };
+/* ---------- today: one gift a day and three missions ---------- */
+const crumbTxt = n => num(n) + (n === 1 ? ' crumb' : ' crumbs');
+const today = () => dayKey(nowMs()), giftReady = () => today() > X.giftDay;            // later than the last gift, so turning the clock back gives nothing
+const mCount = m => (X.mDay !== today() ? 0 : m.what === 'kinds' ? X.kinds.length : X[m.what]), mDone = id => X.mDay === today() && X.done.includes(id);
+const weekKey = () => { const d = new Date(nowMs()); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7).getTime()); };      // the Monday of this week
+function mission(what, game) {                        // counts an opened egg or a won game, pays finished missions, returns what to tell the player
+  if (X.mDay !== today()) Object.assign(X, { mDay: today(), opens: 0, wins: 0, duels: 0, kinds: [], done: [] });
+  const news = [], wk = weekKey();
+  if (today() > X.wLast) { if (X.week !== wk) { X.week = wk; X.wDays = 0; } X.wLast = today(); if (++X.wDays === CFG.weekDays) { W.gems += CFG.weekGems; news.push('Played ' + CFG.weekDays + ' days this week: +' + CFG.weekGems + ' Gems'); } }
+  X[what]++; if (game && !X.kinds.includes(game)) X.kinds.push(game);
+  CFG.missions.forEach(m => { if (!mDone(m.id) && mCount(m) >= m.goal) { X.done.push(m.id); W.kaudi += m.kaudi; news.push('Mission done: +' + m.kaudi + ' Kaudi'); } });
+  if (!mDone('all') && CFG.missions.every(m => mDone(m.id))) { X.done.push('all'); X.crumbs += CFG.missionBonusCrumbs; news.push('All missions done: +' + crumbTxt(CFG.missionBonusCrumbs)); }
+  return news;
 }
-const mins = m => m + (m === 1 ? ' minute' : ' minutes'), playsTxt = n => n + (n === 1 ? ' play left' : ' plays left');
+const giftPic = g => (g.egg ? eggSvg(g.egg) : g.gems ? GEM : COIN), giftTxt = g => (g.egg ? RAR[RI[g.egg]].name + ' egg' : g.gems ? g.gems + (g.gems === 1 ? ' Gem' : ' Gems') : g.kaudi + ' Kaudi');
+function takeGift() {
+  adoptPending(false); if (!giftReady()) { renderToday(true); return; }
+  const g = CFG.gifts[X.gift % CFG.gifts.length]; X.gift++; X.giftDay = today();
+  if (g.egg) INV[g.egg] = (INV[g.egg] || 0) + 1; else if (g.gems) W.gems += g.gems; else W.kaudi += g.kaudi;
+  saveProgress(); afterChange(); AU.unlock(); AU.pop(); AU.reveal(2); buzz([20, 30, 40]);
+  openDlg('Daily gift', '<div class="win"><div class="giftpic">' + giftPic(g) + '</div><h3>' + giftTxt(g) + '</h3><p>Come back tomorrow for the next one. Missing a day never resets your gifts.</p><button class="btn primary" type="button" id="dClose">Nice</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
+}
+let todaySig = '';
+function renderToday(force) {
+  const rdy = giftReady(), sig = [today(), rdy, X.gift, X.opens, X.wins, X.kinds.length, X.done.length, X.wDays, X.week].join('|'); if (!force && sig === todaySig) return; todaySig = sig;
+  const n = CFG.gifts.length, at = rdy ? X.gift % n : (X.gift - 1) % n;           // the row stays on today's gift until tomorrow
+  $('#gifts').innerHTML = CFG.gifts.map((g, i) => '<li class="' + (i < at || (i === at && !rdy) ? 'got' : i === at ? 'now' : '') + '">' + giftPic(g) + '<span>' + giftTxt(g) + '</span></li>').join('');
+  const b = $('#giftBtn'); b.disabled = !rdy; b.textContent = rdy ? "Take today's gift" : 'Next gift tomorrow';
+  $('#missions').innerHTML = CFG.missions.map(m => '<li class="' + (mDone(m.id) ? 'got' : '') + '"><b>' + m.text + '</b><span>' + (mDone(m.id) ? 'Done' : Math.min(m.goal, mCount(m)) + ' of ' + m.goal) + '</span>' + money(m.kaudi) + '</li>').join('');
+  $('#missionSub').textContent = mDone('all') ? 'All done for today. New missions at midnight.' : 'Finish all three for ' + crumbTxt(CFG.missionBonusCrumbs) + ' extra.';
+  const wd = X.week === weekKey() ? X.wDays : 0; $('#weekSub').innerHTML = GEM + (wd >= CFG.weekDays ? 'You played ' + CFG.weekDays + ' days this week and got ' + CFG.weekGems + ' Gems.' : 'Play on ' + CFG.weekDays + ' days this week for ' + CFG.weekGems + ' Gems. ' + wd + ' of ' + CFG.weekDays + ' so far.');
+}
+
+/* games are always open. The first wins of the day pay and warm the next egg, after that they are just for fun */
+const winsToday = () => (X.mDay === today() ? X.wins : 0);
+function playCtx() { const w = winsToday(), c = CFG.play; return { cfg: c, left: Math.max(0, c.winsPerDay - w), hard: w >= c.hardAfter }; }
+const mins = m => m + (m === 1 ? ' minute' : ' minutes');
 let playSig = '';
 function renderPlay(force) {
-  const x = playCtx(), li = lockInfo(), sig = [x && x.mode, x && x.left, li && li.kind, P.ticket, totalEggs() > 0, W.kaudi >= CFG.eggPrice.common].join('|'); if (!force && sig === playSig) return; playSig = sig;
-  const H = $('#playH'), Y = $('#playWhy'), pill = $('#playPill'), go = $('#playGo'), cp = $('#clkPlay'); pill.hidden = !(x && x.left); go.hidden = true; cp.hidden = true;
-  if (x && x.left) {
-    H.textContent = 'Shorten the wait'; pill.textContent = playsTxt(x.left);
-    Y.textContent = 'A win takes ' + mins(x.cfg.cutMinutes) + ' off the clock and pays ' + x.cfg.kaudi + ' Kaudi.' + (x.hard ? ' These are a bit harder.' : '') + ' Starting a game uses one play.';
-    cp.hidden = false; cp.textContent = 'Play to cut ' + mins(x.cfg.cutMinutes);
-  } else if (x && x.mode === 'gate') { H.textContent = 'Unlock your egg'; Y.textContent = 'Win any game to open your next egg. It pays ' + x.cfg.kaudi + ' Kaudi too, and you can try as often as you like.'; }
-  else if (x) { H.textContent = 'Earn your next egg'; Y.textContent = 'You are out of eggs and short on Kaudi. Each win pays ' + x.cfg.kaudi + ' Kaudi until you can buy a Common egg.'; }
-  else if (li) { H.textContent = li.kind === 'day' ? 'Done for today' : 'No plays left'; Y.textContent = li.kind === 'day' ? 'You opened all ' + DAY_CAP + ' eggs. Games are back at midnight.' : 'You used every play for this wait. More games open when the clock runs out.'; }
-  else if (P.ticket && totalEggs() > 0) { H.textContent = 'Your egg is unlocked'; Y.textContent = 'Go and open it. The next games start with the break after it.'; go.hidden = false; go.textContent = 'Open your egg'; go.dataset.to = 'eggs'; }
-  else { H.textContent = 'You are out of eggs'; Y.textContent = 'You have enough Kaudi to buy one.'; go.hidden = false; go.textContent = 'Go to the shop'; go.dataset.to = 'shop'; }
-  document.querySelectorAll('.game').forEach(b => { b.disabled = !x; });
+  renderDuel(force);
+  const x = playCtx(), full = !P.nextAt, sig = [x.left, x.hard, full].join('|'); if (!force && sig === playSig) return; playSig = sig;
+  const pill = $('#playPill'), cp = $('#clkPlay'); pill.hidden = !x.left; pill.textContent = x.left + (x.left === 1 ? ' paid win left' : ' paid wins left'); cp.hidden = full || !x.left; cp.textContent = 'Play to warm it by ' + mins(x.cfg.warmMinutes);
+  $('#playH').textContent = !x.left ? 'Just for fun' : full ? 'Quick games' : 'Warm the next egg';
+  $('#playWhy').textContent = !x.left ? 'You won all ' + x.cfg.winsPerDay + ' paid games today. Keep playing if you like, and they pay again after midnight.'
+    : 'A win pays ' + x.cfg.kaudi + ' Kaudi' + (full ? '. Your nest is full, so open an egg first if you want wins to warm the next one.' : ' and brings the next egg ' + mins(x.cfg.warmMinutes) + ' closer.') + ' Losing costs nothing.' + (x.hard ? ' You are on a roll, so these are a bit harder.' : '');
+  const go = $('#playGo'); go.hidden = !(totalEggs() > 0 && !lockInfo()); go.textContent = 'Open an egg'; go.dataset.to = 'eggs';
 }
 function buildGames() {
-  const pics = { quiz: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 8h36v26H24l-9 8v-8H6Z" fill="#9CD3FF" stroke="#12313A" stroke-width="3" stroke-linejoin="round"/><path d="M19 17a5 5 0 1 1 6.500 5c-1 .400-1.500 1-1.500 2.500" fill="none" stroke="#12313A" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="29.500" r="1.900" fill="#12313A"/></svg>',
-    pairs: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="9" width="21" height="29" rx="4" fill="#FFC93C" stroke="#12313A" stroke-width="3" transform="rotate(-8 15 24)"/><rect x="22" y="9" width="21" height="29" rx="4" fill="#FFB3C7" stroke="#12313A" stroke-width="3" transform="rotate(8 33 24)"/></svg>',
-    pattern: '<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#12313A" stroke-width="3"><circle cx="14" cy="14" r="8.500" fill="#86CF6E"/><circle cx="34" cy="14" r="8.500" fill="#FF5A4E"/><circle cx="14" cy="34" r="8.500" fill="#FFC93C"/><circle cx="34" cy="34" r="8.500" fill="#B58CFF"/></svg>' };
+  const pics = { beat: '<svg viewBox="0 0 48 48" aria-hidden="true"><circle cx="17" cy="35" r="7.500" fill="#7B4528" stroke="#3A1C12" stroke-width="3"/><circle cx="37" cy="30" r="6.500" fill="#F48FA0" stroke="#3A1C12" stroke-width="3"/><path d="M24 34V11l19-5v23M24 18l19-5" fill="none" stroke="#3A1C12" stroke-width="3.500" stroke-linejoin="round" stroke-linecap="round"/></svg>',
+    order: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M8 34a16 16 0 0 1 32 0Z" fill="#FFC93C" stroke="#3A1C12" stroke-width="3" stroke-linejoin="round"/><circle cx="24" cy="14" r="3.500" fill="#FF5A4E" stroke="#3A1C12" stroke-width="3"/><rect x="4" y="34" width="40" height="7" rx="3.500" fill="#F48FA0" stroke="#3A1C12" stroke-width="3"/><path d="M15 29a10 10 0 0 1 6-6" fill="none" stroke="#fff" stroke-width="3" stroke-linecap="round"/></svg>',
+    quiz: '<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M6 8h36v26H24l-9 8v-8H6Z" fill="#9CD3FF" stroke="#3A1C12" stroke-width="3" stroke-linejoin="round"/><path d="M19 17a5 5 0 1 1 6.500 5c-1 .400-1.500 1-1.500 2.500" fill="none" stroke="#3A1C12" stroke-width="3" stroke-linecap="round"/><circle cx="24" cy="29.500" r="1.900" fill="#3A1C12"/></svg>',
+    pairs: '<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="5" y="9" width="21" height="29" rx="4" fill="#FFC93C" stroke="#3A1C12" stroke-width="3" transform="rotate(-8 15 24)"/><rect x="22" y="9" width="21" height="29" rx="4" fill="#FFB3C7" stroke="#3A1C12" stroke-width="3" transform="rotate(8 33 24)"/></svg>',
+    pattern: '<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#3A1C12" stroke-width="3"><circle cx="14" cy="14" r="8.500" fill="#86CF6E"/><circle cx="34" cy="14" r="8.500" fill="#FF5A4E"/><circle cx="14" cy="34" r="8.500" fill="#FFC93C"/><circle cx="34" cy="34" r="8.500" fill="#B58CFF"/></svg>' };
   $('#games').innerHTML = Object.keys(SUP.games).map(id => '<button type="button" class="game" data-g="' + id + '">' + pics[id] + '<b>' + SUP.games[id].name + '</b><span>' + SUP.games[id].what + '</span></button>').join('');
 }
 
-const dlg = $('#dlg'), dlgB = $('#dlgBody'); let stopGame = null;
-function openDlg(label, html) { dlg.setAttribute('aria-label', label); dlgB.innerHTML = html; if (!dlg.open) dlg.showModal(); }
+const dlg = $('#dlg'), dlgB = $('#dlgBody'); let stopGame = null, dlgDone = null, dlgLive = false;      // dlgDone: called once when the dialog closes
+function openDlg(label, html) { dlg.setAttribute('aria-label', label); dlgB.innerHTML = html; if (!dlg.open) dlg.showModal(); dlgLive = true; }
 function onDlg(sel, fn) { const b = dlgB.querySelector(sel); if (b) b.addEventListener('click', fn); return b; }
+function gameGuests() {                               // up to five characters the player has met, as customers
+  const L = CHARS.filter(c => FOUND[c.id]), out = []; while (L.length && out.length < 5) { const c = L.splice(randInt(L.length), 1)[0]; out.push({ name: c.name, pic: '<img alt="" src="' + shot(c) + '">' }); } return out;
+}
 function startGame(id) {
-  const x = playCtx(), g = SUP.games[id]; if (!x || !g || stopGame) return; AU.unlock();
-  if (x.left) { P.q++; saveProgress(); renderPlay(true); }       // counted at the start, so leaving a losing game does not give the play back
+  const x = playCtx(), g = SUP.games[id]; if (!g || stopGame) return; AU.unlock();
   openDlg(g.name, '<div class="panel-head"><h3>' + g.name + '</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="g-host" id="gHost"></div>');
   onDlg('#dQuit', () => dlg.close()); let over = false;
-  stopGame = g.run($('#gHost'), { hard: x.hard, AU, faces: FACES }, win => { if (over) return; over = true; finishGame(x, id, win); });
+  stopGame = g.run($('#gHost'), { hard: x.hard, AU, buzz, faces: FACES, guests: id === 'order' ? gameGuests() : [] }, win => { if (over) return; over = true; finishGame(x, id, win); });
 }
 function endGame() { if (stopGame) { const f = stopGame; stopGame = null; f(); } }
-dlg.addEventListener('close', () => { endGame(); dlgB.textContent = ''; });
+// Tidy up at once when a dialog closes. The browser's own 'close' event comes a moment later and could wipe a dialog opened in between.
+function dlgShut() { if (!dlgLive) return; dlgLive = false; endGame(); dlgB.textContent = ''; const f = dlgDone; dlgDone = null; if (f) f(); }
+const dlgClose = dlg.close.bind(dlg); dlg.close = () => { if (dlg.open) { dlgClose(); dlgShut(); } };
+dlg.addEventListener('cancel', e => { e.preventDefault(); dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlgShut(); });
 
-function rollChest(hard) {                            // decided and paid out at once, so closing the page never loses a chest
-  const t = hard ? CFG.chestHard : CFG.chestEasy, kind = pickW(t.kind);
+function rollChest() {                            // decided and paid out at once, so closing the page never loses a chest
+  const t = CFG.chest, kind = pickW(t.kind);
   if (kind === 'kaudi') { const n = between(t.kaudi); W.kaudi += n; return { svg: COIN, txt: num(n) + ' Kaudi' }; }
-  if (kind === 'gems') { const n = between(t.gems); W.gems += n; return { svg: GEM, txt: n + (n === 1 ? ' Gem' : ' Gems') }; }
   const r = pickW(t.egg); INV[r] = (INV[r] || 0) + 1; return { svg: eggSvg(r), txt: RAR[RI[r]].name + ' egg' };
 }
 function finishGame(x, id, win) {
   endGame();
   if (!win) {
-    AU.bad(); const again = playCtx();
-    openDlg('Game over', '<div class="win">' + eggSvg('common') + '<h3>Not this time</h3><p>' + (again ? 'Have another go, or try a different game.' : 'That was your last play for this wait.') + '</p><div class="dlg-foot">' + (again ? '<button class="btn primary" type="button" id="dAgain">Try again</button>' : '') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
+    AU.bad();
+    openDlg('Game over', '<div class="win">' + eggSvg('common') + '<h3>Not this time</h3><p>Have another go, or try a different game.</p><div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Try again</button><button class="btn" type="button" id="dClose">' + (guideOn() ? 'Go on' : 'Close') + '</button></div></div>');
     onDlg('#dAgain', () => startGame(id)); onDlg('#dClose', () => dlg.close()); (dlgB.querySelector('#dAgain') || dlgB.querySelector('#dClose')).focus(); return;
   }
-  adoptPending(false); W.kaudi += x.cfg.kaudi; if (x.mode === 'gate') P.ticket = true;
-  const cut = x.cfg.cutMinutes && cutTimer(x.cfg.cutMinutes * MIN), chest = randInt(10000) < x.cfg.chest * 10000 ? rollChest(x.hard) : null; saveProgress();
-  if (S.st === 'gate' && P.ticket) loadEgg(S.rar, false); afterChange(); AU.reveal(2); buzz([20, 30, 40]);
-  const ready = P.ticket && totalEggs() > 0 && !lockInfo(), again = !ready && playCtx();
-  openDlg('You won', '<div class="win"><h3>You won</h3><ul><li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' + (cut ? '<li>' + mins(x.cfg.cutMinutes) + ' off the clock</li>' : '') + (x.mode === 'gate' ? '<li>Your egg is unlocked</li>' : '') + '</ul>'
+  adoptPending(false); const paid = playCtx().left > 0, had = P.nest.length; if (paid) W.kaudi += x.cfg.kaudi;
+  const cut = paid && warmNest(x.cfg.warmMinutes * MIN), born = P.nest.length > had, chest = paid && randInt(10000) < x.cfg.chest * 10000 ? rollChest() : null, news = mission('wins', id); saveProgress();
+  afterChange(); AU.reveal(2); buzz([20, 30, 40]);
+  const tour = guideOn(), ready = born && !lockInfo() && !tour, again = !ready && !tour;
+  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
     + (chest ? '<div class="win" id="dChest"><div class="wobble" style="width:96px">' + CHEST + '</div><button class="btn primary" type="button" id="dOpen">Open the chest you found</button></div>' : '')
-    + '<div class="dlg-foot">' + (ready ? '<button class="btn primary" type="button" id="dEgg">Open your egg</button>' : again ? '<button class="btn primary" type="button" id="dAgain">Play again</button>' : '') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
+    + '<div class="dlg-foot">' + (ready ? '<button class="btn primary" type="button" id="dEgg">Open your egg</button>' : again ? '<button class="btn primary" type="button" id="dAgain">Play again</button>' : '') + '<button class="btn' + (tour ? ' primary' : '') + '" type="button" id="dClose">' + (tour ? 'Go on' : 'Close') + '</button></div></div>');
   onDlg('#dOpen', () => { $('#dChest').innerHTML = '<div style="width:72px">' + chest.svg + '</div><b>' + chest.txt + '</b>'; AU.pop(); AU.reveal(3); buzz(40); });
-  onDlg('#dEgg', () => { dlg.close(); setTab('eggs'); }); onDlg('#dAgain', () => startGame(id)); onDlg('#dClose', () => dlg.close());
+  onDlg('#dEgg', () => { setTab('eggs'); dlg.close(); }); onDlg('#dAgain', () => startGame(id)); onDlg('#dClose', () => dlg.close());
   (dlgB.querySelector('#dOpen') || dlgB.querySelector('.dlg-foot button')).focus();
+}
+
+/* ---------- card duels: the rules and the fight are in duel.js. Nothing is ever bet or lost ---------- */
+const DU = SUP.duel.makeRules(CHARS, c => CFG.duel.cost[c.r], CFG.duel.stars, n => randInt(n)), duelsLeft = () => Math.max(0, CFG.duel.winsPerDay - (X.mDay === today() ? X.duels : 0));
+const myCards = () => CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[b.r] - RI[a.r]).map(boost), lvTag = id => (lvOf(id) > 1 ? '<i class="du-star lv">Lv ' + lvOf(id) + '</i>' : '');
+let duelSig = '';
+function renderDuel(force) {
+  const left = duelsLeft(), n = Object.keys(FOUND).length, sig = left + '|' + n; if (!force && sig === duelSig) return; duelSig = sig;
+  const p = $('#duelPill'), b = $('#duelBtn'); p.hidden = !left; p.textContent = left + (left === 1 ? ' paid win left' : ' paid wins left'); b.disabled = n < 3; b.textContent = n < 3 ? 'Meet 3 characters first' : 'Pick your team';
+  $('#duelWhy').textContent = (left ? 'A win pays ' + CFG.duel.kaudi + ' Kaudi. ' : 'You won all ' + CFG.duel.winsPerDay + ' paid duels today. Duel on for fun, they pay again after midnight. ') + 'Win 2 of 3 rounds against a café visitor. You never lose anything.';
+}
+function pickTeam() {
+  if (stopGame) return; const L = myCards(), cap = CFG.duel.stars, sug = DU.best(L); if (L.length < 3) return; AU.unlock();
+  let T3 = X.team.map(id => L.find(c => c.id === id)).filter(Boolean); if (!DU.legal(T3)) T3 = sug || [];
+  openDlg('Pick your team', '<div class="panel-head"><h3>Pick your team</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><p class="sub">Choose 3 cards with at most ' + cap + ' stars together. In a duel, each round compares Attack, Defense or Speed. HP breaks a tie.</p><p class="du-count" id="duCount" role="status"></p><div class="du-pick" id="duPick">'
+    + L.map(c => '<button class="du-card" type="button" data-t="' + c.id + '" style="background:' + RAR[RI[c.r]].hex + '"><i class="du-star">' + CFG.duel.cost[c.r] + '★</i>' + lvTag(c.id) + '<img alt="" src="' + shot(c) + '"><b>' + c.name + '</b><dl>' + [['HP', c.hp], ['Attack', c.atk], ['Defense', c.def], ['Speed', c.spd]].map(([a, v]) => '<div><dt>' + a + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></button>').join('')
+    + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">Find a visitor</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
+  const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>';
+    dlgB.querySelectorAll('[data-t]').forEach(b => { const on = T3.some(c => c.id === b.dataset.t); b.setAttribute('aria-pressed', on); }); $('#duGo').disabled = !DU.legal(T3); };
+  $('#duPick').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; const c = L.find(x => x.id === b.dataset.t), at = T3.indexOf(c); if (at >= 0) T3 = T3.filter(x => x !== c); else if (T3.length < 3) T3 = T3.concat(c); else { $('#duCount').innerHTML = '<b class="over">You have 3 cards. Tap one of them to take it out first.</b>'; AU.bad(); return; } AU.tick(); draw(); });
+  onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; adoptPending(false); X.team = T3.map(c => c.id); saveProgress(); startDuel(T3); }); draw(); dlg.scrollTop = 0;
+}
+function startDuel(team) {
+  if (stopGame) return; AU.unlock(); openDlg('Card duel', '<div class="panel-head"><h3>Card duel</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="du" id="duHost"></div>'); onDlg('#dQuit', () => dlg.close()); dlg.scrollTop = 0;
+  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? '' : lvTag(c.id), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
+  stopGame = SUP.duel.run($('#duHost'), { rules: DU, team, foe: DU.visitor(team), smart: CFG.duel.smart, rand: randInt, AU, buzz, look, end: win => endDuel(win, team) });
+}
+function endDuel(win, team) {                         // pays at once, then hands back what the last button opens
+  let paid = false, news = []; if (win) { adoptPending(false); paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); afterChange(); }
+  return () => {
+    endGame(); if (win) { AU.reveal(2); buzz([20, 30, 40]); }
+    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
+      + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Next visitor</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
+    onDlg('#dTeam', pickTeam); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => startDuel(team)).focus();
+  };
 }
 
 /* ---------- shop ---------- */
@@ -919,53 +1210,103 @@ function arm(b, p) {
 }
 function buildShop() {
   $('#goods').innerHTML = RAR.map(r => '<div class="good">' + eggSvg(r.id) + '<div><b>' + r.name + ' egg</b><small data-own="' + r.id + '"></small></div><button class="btn" type="button" data-buy="' + r.id + '"></button></div>').join('');
-  $('#odds').innerHTML = Object.keys(CFG.rollOdds).map(r => '<div><dt>' + RAR[RI[r]].name + '</dt><dd>' + +(CFG.rollOdds[r] / 1000).toFixed(3) + '%</dd></div>').join('');
+}
+function showOdds() {                                 // every random thing in the game, worked out from the same numbers the game uses
+  const pct = n => +n.toFixed(2) + '%', row = (a, b) => '<div><dt>' + a + '</dt><dd>' + b + '</dd></div>', nice = { kaudi: 'Kaudi', egg: 'An egg', gems: 'Gems' };
+  const nestRows = Object.keys(CFG.nestOdds).map(r => row(RAR[RI[r]].name + (r === 'special' ? ' (Takku or Ary)' : ''), +(CFG.nestOdds[r] / 1000).toFixed(3) + '%')).join('');
+  const chest = (t, h) => { const s = Object.values(t.kind).reduce((a, b) => a + b), e = Object.values(t.egg).reduce((a, b) => a + b);
+    return '<h4>' + h + '</h4><dl class="odds">' + row(nice.kaudi + ' (' + t.kaudi.join(' to ') + ')', pct(t.kind.kaudi / s * 100)) + Object.keys(t.egg).map(r => row(RAR[RI[r]].name + ' egg', pct(t.kind.egg / s * t.egg[r] / e * 100))).join('') + '</dl>'; };
+  openDlg('All chances', '<div class="panel-head"><h3>All chances</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><h4>A nest egg</h4><dl class="odds">' + nestRows + '</dl><p class="sub">After ' + (CFG.nestGuarantee - 1) + ' nest eggs in a row below Epic, the next one is at least Epic. In a new game the first and third eggs are always Common and the second is at least Uncommon. While the intro runs, the story chooses who is in the first and third, and nobody comes twice.</p><h4>Who is inside</h4><dl class="odds">' + RAR.filter(r => r.id !== 'special').map(r => { const n = CHARS.filter(c => c.r === r.id).length; return row(r.name + ': each of ' + n + ' characters', pct(100 / n)); }).join('') + row('Special: Takku or Ary', '50% each') + '</dl><p class="sub">If you already have one of Takku and Ary, your next Special egg is always the other.</p>'
+    + '<h4>Finding a chest after a win</h4><dl class="odds">' + row('Each paid win', pct(CFG.play.chest * 100)) + '</dl>' + chest(CFG.chest, 'Inside a chest'));
+  onDlg('#dClose', () => dlg.close()).focus(); dlg.scrollTop = 0;
 }
 function renderShop() {
   RAR.forEach(r => { const b = $('[data-buy="' + r.id + '"]'), p = priceOf(r.id); $('[data-own="' + r.id + '"]').textContent = (r.id === 'special' ? 'Takku or Ary inside. ' : '') + (INV[r.id] ? 'You have ' + INV[r.id] : 'You have none'); if (armed && armed.b === b) return; b.innerHTML = priceTag(p); b.disabled = !canPay(p); });
-  const rb = $('#rollBtn'); if (armed && armed.b === rb) return; rb.innerHTML = 'Roll for&nbsp;' + money(CFG.rollPrice); rb.disabled = W.kaudi < CFG.rollPrice;
 }
 function buyEgg(r, b) {
   adoptPending(false); const p = priceOf(r); if (!canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
   pay(p); INV[r] = (INV[r] || 0) + 1; saveProgress(); afterChange(); AU.unlock(); AU.ding(); buzz(20); toast(RAR[RI[r]].name + ' egg added to your eggs');
 }
-function rollShop(b) {
-  adoptPending(false); const p = { kaudi: CFG.rollPrice }; if (!canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
-  pay(p); const r = pickW(CFG.rollOdds), ri = RI[r]; INV[r] = (INV[r] || 0) + 1; saveProgress(); afterChange(); AU.unlock();      // paid and saved before the show starts
-  openDlg('Chest roll', '<div class="win"><div class="wobble" style="width:120px">' + CHEST + '</div><h3>Rolling</h3></div>'); let n = 0;
-  const iv = setInterval(() => { AU.shake(n / 6); if (++n < 6 && dlg.open) return; clearInterval(iv); if (!dlg.open) return;
-    openDlg('Chest roll', '<div class="win">' + eggSvg(r) + '<h3>' + RAR[ri].name + ' egg</h3><span class="pill ' + r + '">' + +(CFG.rollOdds[r] / 1000).toFixed(3) + '% chance</span><div class="dlg-foot"><button class="btn primary" type="button" id="dEgg">See your eggs</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
-    AU.pop(); AU.reveal(ri); buzz([30, 40, 60]); onDlg('#dEgg', () => { dlg.close(); setTab('eggs'); }).focus(); onDlg('#dClose', () => dlg.close()); }, 230);
-}
 
 /* ---------- album: small pictures are taken from the 3D models the first time they are needed ---------- */
 const SHOTS = {}; let shotR = null;
-function shot(c) {
-  if (SHOTS[c.id]) return SHOTS[c.id];
-  if (!shotR) { shotR = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true }); shotR.setSize(192, 192, false); }
-  const s = new T.Scene(), cm = new T.PerspectiveCamera(26, 1, 0.1, 20), m = buildChar(c); s.add(new T.AmbientLight(0xffffff, 0.5)); const l = new T.DirectionalLight(0xffffff, 0.62); l.position.set(3, 6, 5); s.add(l);
-  m.rotation.y = 0.25; s.add(m); const bx = new T.Box3().setFromObject(m), sz = bx.getSize(new T.Vector3()), ct = bx.getCenter(new T.Vector3()); cm.position.set(0, ct.y + 0.25, Math.max(sz.x, sz.y) * 2.5 + 0.4); cm.lookAt(0, ct.y, 0); shotR.render(s, cm);
-  return SHOTS[c.id] = shotR.domElement.toDataURL('image/png');
+function shot(c, plain) { const k = c.id + (plain ? 0 : tier(c.id)); return SHOTS[k] || (SHOTS[k] = snap(c, 192, plain).toDataURL('image/png')); }      // plain: without the outfit, for a visitor's card
+function snap(c, px, plain) {
+  if (!shotR) shotR = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+  shotR.setSize(px, px, false);
+  const s = new T.Scene(), cm = new T.PerspectiveCamera(26, 1, 0.1, 20), m = buildChar(c, plain), orb = m.userData.orbit, hold = orb && orb.parent; s.add(new T.AmbientLight(0xffffff, 0.5)); const l = new T.DirectionalLight(0xffffff, 0.62); l.position.set(3, 6, 5); s.add(l);
+  m.rotation.y = 0.25; s.add(m); if (orb) hold.remove(orb); const bx = new T.Box3().setFromObject(m); if (orb) hold.add(orb); const sz = bx.getSize(new T.Vector3()), ct = bx.getCenter(new T.Vector3()); cm.position.set(0, ct.y + 0.25, Math.max(sz.x, sz.y) * 2.5 + 0.4); cm.lookAt(0, ct.y, 0); shotR.render(s, cm);
+  return shotR.domElement;
+}
+/* a picture of the character to send to friends */
+function sharePic(c) {
+  const R = RAR[RI[c.r]], sp = c.r === 'special', cv = document.createElement('canvas'); cv.width = 1080; cv.height = 1350; const x = cv.getContext('2d');
+  x.fillStyle = FOILS[c.r].a; x.fillRect(0, 0, 1080, 1350); x.save(); x.translate(540, 640); x.fillStyle = FOILS[c.r].b; x.globalAlpha = 0.55; for (let i = 0; i < 12; i++) { x.beginPath(); x.moveTo(0, 0); x.arc(0, 0, 1100, i * TAU / 12, (i + 0.5) * TAU / 12); x.closePath(); x.fill(); } x.restore();
+  x.drawImage(snap(c, 820), 130, 250, 820, 820); x.textAlign = 'center'; x.lineJoin = 'round'; x.strokeStyle = INKC;
+  fitText(x, c.name, 900, 170, 60, p => p + 'px ' + FD); x.lineWidth = 26; x.strokeText(c.name, 540, 210); x.fillStyle = '#fff'; x.fillText(c.name, 540, 210);
+  rr(x, 110, 1070, 860, 200, 44); x.fillStyle = sp ? INKC : '#fff'; x.fill(); x.lineWidth = 10; x.strokeStyle = sp ? '#FFC93C' : INKC; x.stroke();
+  x.fillStyle = sp ? '#FFC93C' : INKC; x.font = '58px ' + FD; x.fillText(R.name + ' find in SupEggs', 540, 1158); x.font = '800 36px ' + FB; x.fillText(CFG.siteUrl.replace('https://', ''), 540, 1222); return cv;
+}
+async function shareChar() {
+  const c = S.ch; if (S.st !== 'reveal' || !c) return; const b = $('#shareBtn'); b.disabled = true;
+  try {
+    const blob = await new Promise(r => sharePic(c).toBlob(r, 'image/png')), file = new File([blob], 'supeggs-' + c.id + '.png', { type: 'image/png' });
+    const data = { files: [file], text: 'I found ' + c.name + ' in SupEggs! ' + CFG.siteUrl };
+    if (navigator.canShare && navigator.canShare(data)) await navigator.share(data);
+    else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Picture saved. Send it to a friend'); }
+  } catch (e) { if (!e || e.name !== 'AbortError') toast('Sharing did not work on this device'); } finally { b.disabled = false; }
 }
 function renderFound() {
-  $('#foundN').textContent = Object.keys(FOUND).length + ' of ' + CHARS.length; if (document.body.dataset.tab !== 'album') return;
+  $('#foundN').textContent = Object.keys(FOUND).length + ' of ' + CHARS.length; $('#crumbN').innerHTML = CRUMB + crumbTxt(X.crumbs); if (document.body.dataset.tab !== 'album') return;
   $('#album').innerHTML = RAR.map(r => { const L = CHARS.filter(c => c.r === r.id);
-    return '<div class="alb-row"><div class="alb-head"><span class="pill ' + r.id + '">' + r.name + '</span><span>' + L.filter(c => FOUND[c.id]).length + ' of ' + L.length + '</span></div><div class="alb-grid">'
-      + L.map(c => (FOUND[c.id] ? '<button class="alb" type="button" data-c="' + c.id + '" aria-label="' + c.name + ', found ' + FOUND[c.id] + ' times. Show card" style="background:' + r.hex + ';color:#12313A"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span>' + (FOUND[c.id] > 1 ? '<i>×' + FOUND[c.id] + '</i>' : '') + '</button>'
-        : '<button class="alb" type="button" disabled aria-label="Not found yet"><span class="q">' + eggSvg(r.id) + '</span><span>' + (r.id === 'special' ? c.name : '???') + '</span></button>')).join('') + '</div></div>'; }).join('');
+    return '<div class="alb-row"><div class="alb-head"><span class="pill ' + r.id + '">' + r.name + '</span><span>' + L.filter(c => FOUND[c.id]).length + ' of ' + L.length + (r.id === 'special' || X.pages.includes(r.id) ? '' : ' for ' + CFG.pageGems + ' Gems') + '</span></div><div class="alb-grid">'
+      + L.map(c => (FOUND[c.id] ? '<button class="alb" type="button" data-c="' + c.id + '" aria-label="' + c.name + ', found ' + FOUND[c.id] + ' times, level ' + lvOf(c.id) + '. Show card" style="background:' + r.hex + ';color:#3A1C12"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span>' + (FOUND[c.id] > 1 ? '<i>×' + FOUND[c.id] + '</i>' : '') + (lvOf(c.id) > 1 ? '<em>Lv ' + lvOf(c.id) + '</em>' : '') + '</button>'
+        : '<button class="alb miss' + (X.crumbs >= CFG.makeCost[r.id] ? ' can' : '') + '" type="button" data-m="' + c.id + '" aria-label="' + (r.id === 'special' ? c.name + ', not found yet' : 'Not found yet. Make for ' + crumbTxt(CFG.makeCost[r.id])) + '"><span class="q">' + eggSvg(r.id) + '</span><span class="mk">' + (r.id === 'special' ? c.name : CRUMB + CFG.makeCost[r.id]) + '</span></button>')).join('') + '</div></div>'; }).join('');
 }
 function viewChar(id) {
   const c = CHARS.find(k => k.id === id); if (!c || !FOUND[id]) return; if (!idleNow()) { toast('Finish the egg you are opening first'); return; }
   AU.unlock(); S.back = { rar: S.rar, preview: S.preview, empty: S.st === 'empty' }; reveal(c);
 }
 
+function levelUp(id) {                                 // spends the crumbs, returns what is new, or null when it did not happen
+  adoptPending(false); const c = CH[id], cost = lvCost(c); if (!FOUND[id] || lvOf(id) >= LV.max || X.crumbs < cost) return null;
+  X.crumbs -= cost; X.lv = Object.assign({}, X.lv, { [id]: lvOf(id) + 1 }); saveProgress(); return LV_NEW[lvOf(id)] || '';
+}
+function askLevel(id, news) {
+  const c = CH[id], lv = lvOf(id), max = lv >= LV.max, cost = lvCost(c), can = X.crumbs >= cost, next = Object.keys(LV_NEW).find(n => n > lv); if (!dlg.open) dlgDone = () => { redress(); renderFound(); };
+  openDlg('Level up', '<div class="win"><img class="lv-pic' + (news === undefined ? '' : ' pop') + '" alt="" src="' + shot(c) + '"><h3>' + c.name + ', level ' + lv + '</h3><span class="lv-bar" aria-hidden="true">' + Array.from({ length: LV.max }, (_, i) => '<i class="' + (i < lv ? 'on' : '') + (LV_NEW[i + 1] ? ' gift' : '') + '"></i>').join('') + '</span>'
+    + (news ? '<p class="lv-new"><b>New: ' + news + '!</b>' + (lv === 5 ? '<br>Tap ' + c.name + ' in the café to see it.' : '') + '</p>' : '') + '<p>' + (lv > 1 ? 'Duel numbers +' + Math.round((lv - 1) * LV.bonus * 100) + '%. ' : 'Each level adds ' + Math.round(LV.bonus * 100) + '% to the duel numbers. ') + (max ? 'This is the highest level!' : 'Next surprise at level ' + next + ': ' + LV_NEW[next] + '.') + '</p>' + (max ? '' : '<p>' + (can ? 'You have ' : 'You need ' + crumbTxt(cost) + ' and have ') + (can ? crumbTxt(X.crumbs) : num(X.crumbs)) + '.' + (can ? '' : ' Duplicates and missions give more.') + '</p>')
+    + '<div class="dlg-foot">' + (max ? '' : '<button class="btn primary" type="button" id="dUp"' + (can ? '' : ' disabled') + '>Level up<span class="cost">' + CRUMB + num(cost) + '</span></button>') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
+  onDlg('#dClose', () => dlg.close()); const up = onDlg('#dUp', () => { const n = levelUp(id); if (n === null) { askLevel(id); return; } if (n) { AU.reveal(3); buzz([20, 30, 40]); } else { AU.pop(); AU.good(); buzz(15); } askLevel(id, n); }); (up && can ? up : dlgB.querySelector('#dClose')).focus();
+}
+
+function askMake(id) {                                // spend crumbs on a character you are missing
+  const c = CHARS.find(k => k.id === id); if (!c || FOUND[id]) return; const cost = CFG.makeCost[c.r], R = RAR[RI[c.r]], can = cost && X.crumbs >= cost;
+  openDlg('Make a character', '<div class="win">' + eggSvg(c.r) + '<h3>' + (cost ? 'Mystery ' + R.name : c.name) + '</h3><p>' + (!cost ? 'Takku and Ary only come out of Special eggs.' : can ? 'Use ' + crumbTxt(cost) + ' to make this character? You have ' + num(X.crumbs) + '.' : 'You need ' + crumbTxt(cost) + ' and have ' + num(X.crumbs) + '. Duplicates turn into crumbs, and rarer ones give more.') + '</p><div class="dlg-foot">' + (can ? '<button class="btn primary" type="button" id="dMake">Make it</button>' : '') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
+  onDlg('#dClose', () => dlg.close());
+  onDlg('#dMake', () => {
+    if (!idleNow()) { dlg.close(); toast('Finish the egg you are opening first'); return; }
+    adoptPending(false); if (FOUND[id] || X.crumbs < cost) { dlg.close(); renderFound(); return; }
+    X.crumbs -= cost; FOUND[id] = 1; const news = hire(c).concat(checkPages()); saveProgress(); renderPurse(); renderShop(); dlg.close(); renderFound(); viewChar(id); const rn = $('#rvNew'); rn.textContent = 'New'; rn.hidden = false; S.news = news;
+  });
+}
+
+$('#tillBtn').addEventListener('click', collect);
+$('#guestBtn').addEventListener('click', () => { AU.unlock(); askGuest(); });
+$('#skipBtn2').addEventListener('click', guideEnd);
+$('#bestBtn').addEventListener('click', () => { adoptPending(false); settle(); C.jobs = bestTeam(FOUND, X.friends); saveProgress(); renderCafe(true); if (ROOM) ROOM.cheer(); toast('Your best team is on the job'); });
+$('#jobs').addEventListener('click', e => { const b = e.target.closest('[data-job]'); if (b) pickWorker(+b.dataset.job); });
+$('#giftBtn').addEventListener('click', takeGift);
+$('#oddsBtn').addEventListener('click', showOdds);
+$('#lvBtn').addEventListener('click', () => { if (S.st === 'reveal' && S.view) { AU.unlock(); askLevel(S.ch.id); } });
+$('#shareBtn').addEventListener('click', shareChar);
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 $('#games').addEventListener('click', e => { const b = e.target.closest('.game'); if (b && !b.disabled) startGame(b.dataset.g); });
+$('#duelBtn').addEventListener('click', pickTeam);
 $('#clkPlay').addEventListener('click', () => setTab('play'));
 $('#playGo').addEventListener('click', e => setTab(e.currentTarget.dataset.to));
 $('#goods').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyEgg(b.dataset.buy, b); });
-$('#rollBtn').addEventListener('click', e => rollShop(e.currentTarget));
-$('#album').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) viewChar(b.dataset.c); });
+$('#album').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) viewChar(b.dataset.c); const m = e.target.closest('[data-m]'); if (m) askMake(m.dataset.m); });
 let installEvt = null;
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
@@ -973,36 +1314,36 @@ $('#installBtn').addEventListener('click', async () => { if (!installEvt) return
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- input ---------- */
-function onTap(x, y) { if (S.st === 'foil') pushPeel(0.1); else if (S.st === 'choc') startBite(x, y); else if (S.st === 'wait' || S.st === 'gate') pokeLocked(); }
+function onTap(x, y) { if (cafeOn()) cafeTap(x, y); else if (S.st === 'foil') pushPeel(0.1); else if (S.st === 'choc') startBite(x, y); else if (S.st === 'wait') pokeLocked(); }
 canvas.addEventListener('pointerdown', e => { AU.unlock(); S.drag = { x: e.clientX, y: e.clientY, moved: 0, t: performance.now() }; if (S.st === 'reveal') holdStart(e.clientX, e.clientY); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
-canvas.addEventListener('pointermove', e => { const d = S.drag; if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY; d.moved += Math.abs(dx) + Math.abs(dy); onDrag(dx, dy); });
+canvas.addEventListener('pointermove', e => { const d = S.drag; if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY; d.moved += Math.abs(dx) + Math.abs(dy); if (!cafeOn()) onDrag(dx, dy); });
 const endDrag = (e, tap) => { holdEnd(); const d = S.drag; S.drag = null; if (d && tap && d.moved < 10 && performance.now() - d.t < 450) onTap(e.clientX, e.clientY); };
 canvas.addEventListener('pointerup', e => endDrag(e, true)); canvas.addEventListener('pointercancel', e => endDrag(e, false));
-canvas.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (S.st === 'wait') pokeLocked(); else actBtn.click(); } });
+canvas.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); if (cafeOn()) $(guideOn() ? '#guideBtn' : '#tillBtn').click(); else if (S.st === 'wait') pokeLocked(); else actBtn.click(); } });
 const ARROWS = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
 document.addEventListener('keydown', e => {
-  if (S.st !== 'reveal') return;
+  if (S.st !== 'reveal' || dlg.open) return;
   if (e.key === 'Escape') { closeReveal(); return; }
   const a = ARROWS[e.key]; if (a && S.cardOn) { e.preventDefault(); nudgeCard(a[0], a[1]); }
 });
-actBtn.addEventListener('click', () => { AU.unlock(); if (S.st === 'gate') setTab('play'); else if (S.st === 'foil') pushPeel(0.14); else if (S.st === 'choc') startBite(null); });
+actBtn.addEventListener('click', () => { AU.unlock(); if (S.st === 'foil') pushPeel(0.14); else if (S.st === 'choc') startBite(null); });
 $('#closeBtn').addEventListener('click', closeReveal);
-$('#soundBtn').addEventListener('click', e => { AU.unlock(); AU.setOn(!AU.on); e.currentTarget.setAttribute('aria-pressed', String(AU.on)); e.currentTarget.textContent = AU.on ? 'Sound on' : 'Sound off'; lsSet(SOUND_KEY, AU.on ? '1' : '0'); });
+function showSound() { const b = $('#soundBtn'); b.setAttribute('aria-pressed', String(AU.on)); b.title = AU.on ? 'Sound on' : 'Sound off'; $('#sndOn').toggleAttribute('hidden', !AU.on); $('#sndOff').toggleAttribute('hidden', AU.on); }
+$('#soundBtn').addEventListener('click', e => { AU.unlock(); AU.setOn(!AU.on); showSound(); lsSet(SOUND_KEY, AU.on ? '1' : '0'); });
+$('#nest').addEventListener('click', e => { if (!e.target.closest('button') || !idleNow() || !P.nest.length) return; AU.unlock(); loadEgg(P.nest[0], false, true); stageEl.scrollIntoView({ block: 'nearest', behavior: RM ? 'auto' : 'smooth' }); });
 ['#tray', '#trayPrev'].forEach(sel => $(sel).addEventListener('click', e => { const b = e.target.closest('.chip'); if (!b || b.disabled) return; AU.unlock(); loadEgg(b.dataset.r, !!b.dataset.pv); }));
 $('#testSwitch').addEventListener('change', e => {       // owner-only: lets the look-only eggs be opened; nothing from them is saved
   if (!idleNow()) { e.currentTarget.checked = TEST; return; }
   TEST = e.currentTarget.checked; if (S.preview) loadEgg(S.rar, true); else updateTray();
 });
 $('#refillBtn').addEventListener('click', () => {
-  if (!TEST || !idleNow()) return; Object.assign(INV, mkInv()); saveProgress(); afterChange(); say('Starter eggs refilled.');
+  if (!TEST || !idleNow()) return; Object.assign(P, newNest()); saveProgress(); refreshAll(); say('The nest is full again.');
 });
 const say = s => { $('#toolMsg').textContent = s; };       // owner tools answer next to their buttons, the stage may be off screen
-$('#moneyBtn').addEventListener('click', () => { if (!TEST || !idleNow()) return; W.kaudi += 10000; W.gems += 50; saveProgress(); afterChange(); say('Added to your purse.'); });
+$('#moneyBtn').addEventListener('click', () => { if (!TEST || !idleNow()) return; W.kaudi += 10000; W.gems += 100; saveProgress(); afterChange(); say('Added to your purse.'); });
 $('#skipBtn').addEventListener('click', () => {
-  if (!TEST || !idleNow()) return; const li = lockInfo();
-  if (!li) say('No timer is running.');
-  else if (li.kind === 'day') say('That is the daily limit. Use Start a new day.');
-  else { const left = P.readyAt - nowMs(); if (left > 10e3) cutTimer(left - 10e3); say('The timer has 10 seconds left.'); }
+  if (!TEST || !idleNow()) return; if (!P.nextAt) { say('The nest is full, so no egg is on its way.'); return; }
+  P.nextAt = nowMs() + 10e3; saveProgress(); renderClock(true); say('The next egg arrives in 10 seconds.');
 });
 $('#day14Btn').addEventListener('click', () => { if (!TEST || !idleNow()) return; setOpenedToday(14); say('Today is at 14 of 15. One more egg and the daily limit starts.'); });
 $('#newDayBtn').addEventListener('click', () => { if (!TEST || !idleNow()) return; setOpenedToday(0); say('Today is back to 0 of 15.'); });
@@ -1010,7 +1351,7 @@ let armT = 0;
 $('#resetBtn').addEventListener('click', e => {           // two taps, because the viewer cannot show a confirm dialog
   if (!TEST || !idleNow()) return; const b = e.currentTarget;
   if (!armT) { b.textContent = 'Tap again to reset everything'; armT = setTimeout(() => { armT = 0; b.textContent = 'Reset everything'; }, 4000); return; }
-  clearTimeout(armT); armT = 0; b.textContent = 'Reset everything'; resetAll(); say('Everything was reset to the starter eggs.');
+  clearTimeout(armT); armT = 0; b.textContent = 'Reset everything'; resetAll(); say('Everything was reset to a new game.');
 });
 
 /* ---------- frame loop ---------- */
@@ -1021,7 +1362,7 @@ function tick(now) {
     S.peel += (S.peelT - S.peel) * Math.min(1, dt * 10);
     if (S.st === 'foil' && foilG) {
       poseFoil(foilG, S.peel); const pp = Math.round(S.peel * 100); if (pp !== lastPP) { lastPP = pp; setSteps(); }
-      if (S.peelT >= 1 && S.peel > 0.985) finishPeel();
+      stepFoil(); if (S.peelT >= 1 && S.peel > 0.985) finishPeel();
     }
     S.crk *= Math.pow(0.02, dt); if (S.st === 'foil') AU.crinkle(S.crk > 0.03 ? S.crk : 0);
     S.shake *= Math.pow(0.03, dt); S.yaw += S.yawV * dt; S.yawV *= Math.pow(0.05, dt);
@@ -1031,7 +1372,7 @@ function tick(now) {
   }
   if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'chomp') stepChomp(dt); else if (k === 'burst') stepBurst(dt); }
   if (S.st === 'reveal') stepReveal(dt);
-  stepParts(dt); if (stageEl.clientWidth) renderer.render(scene, cam);
+  stepParts(dt); stageMode(); if (stageEl.clientWidth) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }
   if (first && STORE.booted) { first = false; $('#loading').hidden = true; }
   requestAnimationFrame(tick);
 }
@@ -1040,8 +1381,8 @@ window.addEventListener('resize', fit);
 if (DEV) $('#devPanel').hidden = false;
 if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
-if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); const sb = $('#soundBtn'); sb.setAttribute('aria-pressed', 'false'); sb.textContent = 'Sound off'; }
-bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { startNext('common'); refreshAll(); });
+if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
+bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); });
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { S, P, W, STORE, CFG, playCtx, startGame, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, cut: cutTimer, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll, free: () => { P.readyAt = 0; P.opened = 0; saveProgress(); renderClock(true); } }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();

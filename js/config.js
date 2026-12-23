@@ -1,30 +1,57 @@
 /* Every number you may want to tune lives here. Change it, reload, done. */
 window.SUP = {
   config: {
-    // timers
-    breakMinutes: 10,          // wait after each egg
-    restHours: 5,              // wait after every third egg
-    eggsPerSession: 3,
-    eggsPerDay: 15,
+    // the nest: free eggs arrive by themselves
+    nestSize: 3,
+    nestHours: 2,              // one new egg every this many hours, until the nest is full
+    eggsPerDay: 15,            // most eggs opened in a day, from the nest and the bag together
+    // chances out of 100,000 for a nest egg, must add up to 100,000. special: 1 = 0.001%
+    nestOdds: { common: 50000, uncommon: 28000, rare: 15000, epic: 5500, legendary: 1400, mythic: 99, special: 1 },
+    nestGuarantee: 25,         // this many nest eggs without an Epic or better, and the last one is at least Epic
 
-    // what a new player starts with
-    starterEggs: { common: 2, uncommon: 2, rare: 2 },
+    // mini games. Only the first winsPerDay wins each day pay and warm an egg; from hardAfter wins on they are a bit harder
+    play: { kaudi: 50, chest: 0.15, winsPerDay: 9, warmMinutes: 20, hardAfter: 5 },
 
-    // mini games. plays = how many times per wait, cutMinutes = time removed by a win
-    gate:  { kaudi: 60,  chest: 0.15 },                                          // the game before opening an egg
-    break: { kaudi: 50,  chest: 0.15, plays: 6, cutMinutes: 1 },
-    rest:  { kaudi: 200, chest: 0.40, plays: 3, cutMinutes: 30, hard: true },
-    earn:  { kaudi: 60,  chest: 0.15 },                                          // safety net: no eggs and too little Kaudi to buy one
+    // card duels. stars: the most a team may have, smart: how often a visitor thinks before choosing (0 never, 1 always)
+    // cost: how many of those stars each rarity uses
+    duel: { cost: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 6 }, stars: 10, winsPerDay: 3, kaudi: 100, smart: 0.6 },
 
     // shop
     eggPrice: { common: 500, uncommon: 1000, rare: 2500, epic: 6000, legendary: 15000, mythic: 40000 },
-    specialGems: 50,
-    rollPrice: 8000,
-    // chances out of 100,000, must add up to 100,000. special: 1 = 0.001%
-    rollOdds: { epic: 80000, legendary: 17000, mythic: 2999, special: 1 },
+    specialGems: 100,
+
+    // the café. wage = Kaudi an hour for each worker
+    wage: { common: 2, uncommon: 3, rare: 5, epic: 8, legendary: 12, mythic: 20, special: 30 },
+    friendBonus: 0.2,          // best friends earn this much more while both are working (0.2 = 20%). The pairs are in characters.js
+    tillHours: 8,              // the till stops filling after this many hours
+
+    // Gems are only ever earned: from the gift row, these two, and nothing else
+    weekDays: 5, weekGems: 2,  // for playing on this many days of one week
+    pageGems: 5,               // for finding every character of one rarity (not Special)
+
+    // duplicates turn into crumbs, and crumbs make a character you are missing
+    crumbs:   { common: 1, uncommon: 2,  rare: 5,  epic: 15, legendary: 40,  mythic: 100, special: 500 },
+    makeCost: { common: 5, uncommon: 10, rare: 25, epic: 75, legendary: 200, mythic: 500 },     // no special: Takku and Ary only come from Special eggs
+
+    // levels. Going from level 3 to 4 costs 3 times the step. bonus: how much each level adds to the duel numbers (0.01 = 1%)
+    level: { max: 10, bonus: 0.01, step: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 6, mythic: 9, special: 10 } },
+
+    guestCrumbs: 15,           // what the weekly guest gives once the café has every decoration
+
+    // one gift a day. Missing a day never resets the row
+    gifts: [{ kaudi: 150 }, { egg: 'common' }, { kaudi: 250 }, { egg: 'uncommon' }, { gems: 1 }, { egg: 'rare' }, { egg: 'epic' }],
+
+    // daily missions, paid the moment they are done. what: opens, wins or kinds (different games won)
+    missions: [
+      { id: 'open3', text: 'Open 3 eggs', what: 'opens', goal: 3, kaudi: 150 },
+      { id: 'win5', text: 'Win 5 games', what: 'wins', goal: 5, kaudi: 200 },
+      { id: 'kinds2', text: 'Win 2 different games', what: 'kinds', goal: 2, kaudi: 250 }
+    ],
+    missionBonusCrumbs: 5,     // for finishing all of them on one day
+
+    siteUrl: 'https://supeggs.vercel.app',     // printed on shared pictures
 
     // chests won from games. kind and egg are weights
-    chestEasy: { kind: { kaudi: 60, egg: 34, gems: 6 },  kaudi: [100, 300], gems: [1, 3], egg: { common: 55, uncommon: 30, rare: 15 } },
-    chestHard: { kind: { kaudi: 52, egg: 38, gems: 10 }, kaudi: [300, 800], gems: [1, 3], egg: { common: 20, uncommon: 40, rare: 30, epic: 10 } }
+    chest: { kind: { kaudi: 70, egg: 30 }, kaudi: [100, 300], egg: { common: 55, uncommon: 30, rare: 15 } }
   }
 };
