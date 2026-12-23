@@ -23,7 +23,7 @@ const AU = (() => {
     if (!ctx) {
       try {
         const C = window.AudioContext || window.webkitAudioContext; if (!C) return;
-        ctx = new C(); master = ctx.createGain(); master.gain.value = on ? 0.85 : 0; master.connect(ctx.destination);
+        ctx = new C(); master = ctx.createGain(); master.gain.value = on ? 0.85 : 0; const lim = ctx.createDynamicsCompressor(); lim.threshold.value = -9; lim.knee.value = 6; lim.ratio.value = 14; lim.attack.value = 0.002; lim.release.value = 0.12; const out = ctx.createGain(); out.gain.value = 0.8; master.connect(lim); lim.connect(out); out.connect(ctx.destination);      // the limiter keeps loud moments from crackling
         noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
         const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       } catch (e) { ctx = null; }
@@ -64,14 +64,31 @@ const AU = (() => {
       bp.type = 'bandpass'; bp.Q.value = 0.7; bp.frequency.setValueAtTime(7000, t); bp.frequency.exponentialRampToValueAtTime(1800, t + 0.5);
       s.connect(bp); bp.connect(g); g.connect(master); env(g, t, 0.02, 1.2, 0.5); s.start(t); burst(t, 3000, 12000, 0.35, 0.3);
     },
-    crunch() {                   // the chocolate snaps
-      if (!ok()) return; const t = ctx.currentTime;
-      burst(t, 900, 9000, 0.9, 0.14); burst(t + 0.045, 1800, 12000, 0.55, 0.1); burst(t + 0.09, 600, 6000, 0.35, 0.12); tone(150, 55, t, 0.14, 'sine', 0.6);
+    crunch(last) {               // the chocolate snaps, a little different every time
+      if (!ok()) return; const t = ctx.currentTime, r = 0.85 + Math.random() * 0.35;
+      burst(t, 900 * r, 9000, 1, 0.12); burst(t + 0.03, 2400 * r, 13000, 0.6, 0.05); tone(170 * r, 48, t, 0.17, 'sine', 0.75);
+      for (let i = 0; i < 4; i++) burst(t + 0.05 + Math.random() * 0.13, 1500 + Math.random() * 2500, 11000, 0.25 + Math.random() * 0.25, 0.035);
+      if (last) { tone(95, 34, t, 0.45, 'sine', 0.8); burst(t + 0.02, 300, 5000, 0.7, 0.3); [1568, 2093, 2637].forEach((f, i) => tone(f, f, t + 0.12 + i * 0.06, 0.4, 'triangle', 0.16)); }
     },
-    munch(k) {                   // chewing
-      if (!ok()) return; const t = ctx.currentTime, f = 210 - (k || 0) * 18;
-      tone(f, f * 0.55, t, 0.13, 'sine', 0.5); burst(t, 200, 1400, 0.4, 0.09);
+    munch(k) {                   // chewing: a soft jaw, with crumbs in it
+      if (!ok()) return; const t = ctx.currentTime, f = (215 - (k || 0) * 16) * (0.93 + Math.random() * 0.14);
+      tone(f, f * 0.52, t, 0.12, 'sine', 0.5); burst(t, 250, 1500, 0.45, 0.08); for (let i = 0; i < 2; i++) burst(t + 0.02 + Math.random() * 0.06, 2200, 8000, 0.16, 0.025);
     },
+    gulp() { if (ok()) { const t = ctx.currentTime; tone(330, 110, t, 0.11, 'sine', 0.55); tone(150, 290, t + 0.1, 0.09, 'sine', 0.4); } },
+    whoosh(up) {                 // something flies past
+      if (!ok()) return; const t = ctx.currentTime, s = src(noise), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = 1.1;
+      bp.frequency.setValueAtTime(up ? 500 : 3200, t); bp.frequency.exponentialRampToValueAtTime(up ? 3200 : 500, t + 0.24); s.connect(bp); bp.connect(g); g.connect(master); env(g, t, 0.07, 0.6, 0.2); s.start(t, Math.random(), 0.35);
+    },
+    flip() { if (ok()) { const t = ctx.currentTime; burst(t, 1800, 9000, 0.4, 0.05); burst(t + 0.09, 700, 5000, 0.45, 0.06); tone(300, 620, t, 0.12, 'sine', 0.25); } },
+    drum(i) { if (ok()) { const t = ctx.currentTime; tone(130 + i * 14, 70, t, 0.13, 'sine', 0.55); burst(t, 200, 1800, 0.18, 0.05); } },
+    count(i) { if (ok()) { const f = 440 * Math.pow(2, i / 9); tone(f, f, ctx.currentTime, 0.06, 'triangle', 0.22); } },
+    cheer() { if (ok()) { const t = ctx.currentTime; burst(t, 700, 3200, 0.3, 0.5); [523, 659, 784, 1047].forEach((f, i) => tone(f, f * 1.01, t + i * 0.055, 0.22, 'triangle', 0.3)); } },
+    hit(k) {                     // cards collide: a punch for Attack, a shield for Defense, a zip for Speed
+      if (!ok()) return; const t = ctx.currentTime; tone(150, 38, t, 0.3, 'sine', 0.9); burst(t, 250, 4500, 0.8, 0.13);
+      if (k === 'def') [1240, 1870, 2790, 3950].forEach((f, i) => tone(f, f * 0.995, t, 0.6 - i * 0.1, 'triangle', 0.2 - i * 0.03)); else if (k === 'spd') { tone(260, 1900, t, 0.16, 'sawtooth', 0.12); burst(t + 0.03, 3500, 14000, 0.55, 0.16); } else { burst(t + 0.02, 1200, 11000, 0.7, 0.09); tone(90, 30, t + 0.03, 0.35, 'square', 0.14); }
+    },
+    win() { if (ok()) { const t = ctx.currentTime; [523, 523, 523, 698, 880, 1047].forEach((f, i) => tone(f, f, t + [0, 0.1, 0.2, 0.32, 0.46, 0.6][i], i === 5 ? 0.6 : 0.14, 'triangle', 0.36)); tone(175, 175, t + 0.32, 0.8, 'sine', 0.3); for (let i = 0; i < 5; i++) burst(t + 0.6 + i * 0.08, 6000, 15000, 0.14, 0.1); } },
+    lose() { if (ok()) { const t = ctx.currentTime; [392, 349, 294].forEach((f, i) => tone(f, i === 2 ? f * 0.94 : f, t + i * 0.17, i === 2 ? 0.5 : 0.18, 'triangle', 0.32)); } },
     shake(l) { if (ok()) burst(ctx.currentTime, 400, 3000, 0.12 + 0.2 * l, 0.1); },
     pop() { if (ok()) { const t = ctx.currentTime; tone(220, 880, t, 0.18, 'sine', 0.5); burst(t, 2500, 14000, 0.5, 0.25); } },
     reveal(ri) {                 // arpeggio gets longer with rarity
@@ -694,7 +711,7 @@ window.addEventListener('storage', e => {             // another tab of this pag
 });
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, t: 0, shake: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
+const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, t: 0, shake: 0, sq: 0, sqv: 0, kick: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
   cardRot: 0, cardPitch: 0, cardV: 0, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: 1, target: null, lastMove: 0, lockKind: null };
 const eggRoot = new T.Group(); scene.add(eggRoot);
 let foilG = null, choc = null, charRoot = null, cardG = null;
@@ -803,26 +820,35 @@ function startBite(cx, cy) {
   S.lock = true; S.spots.push(spot.p.clone()); syncAct();
   const R = biteR(S.bites, S.nb), wp = choc.localToWorld(spot.p.clone()).project(cam), pxu = VH / (2 * camD * TAN);
   mouth.style.left = (wp.x * 0.5 + 0.5) * rect.width + 'px'; mouth.style.top = (-wp.y * 0.5 + 0.5) * rect.height + 'px'; mouth.style.width = Math.max(84, R * 2.6 * pxu) + 'px';
-  mouth.hidden = false; setHint('Nom nom nom'); S.anim = { k: 'chomp', t: 0, did: 0, spot, R, seed: Math.random() * 6 };
+  mouth.hidden = false; setHint('Nom nom nom'); S.anim = { k: 'chomp', t: 0, did: 0, hold: 0, last: S.bites + 1 >= S.nb, spot, R, seed: Math.random() * 6, side: wp.x > 0 ? -1 : 1 }; S.sqv -= 1.6;      // the egg stretches up, it knows what is coming
 }
+const CHOC = ['#5A2E1A', '#7B4528', '#9A5E36', '#3E1F10'], BITE_WORDS = ['Crunch!', 'Snap!', 'Chomp!', 'Krrk!', 'Yum!'];
+function biteWord(s, big) {        // a comic word next to the mouth
+  const e = document.createElement('b'); e.className = 'bite-word' + (big ? ' big' : ''); e.textContent = s; e.setAttribute('aria-hidden', 'true'); e.style.left = mouth.style.left; e.style.top = mouth.style.top; e.style.setProperty('--r', (Math.random() * 16 - 8).toFixed(1) + 'deg'); mouth.parentElement.append(e); setTimeout(() => e.remove(), 800);
+}
+const CHEWS = [0.45, 0.64, 0.83];
 function stepChomp(dt) {
-  const a = S.anim; a.t += dt; const t = a.t; let j = 1, sc = 1;
-  if (t < 0.14) { sc = backOut(t / 0.14); j = 1; } else if (t < 0.3) { j = 1 - easeIO((t - 0.14) / 0.16); } else if (t < 0.95) { j = 0.2 * Math.abs(Math.sin((t - 0.3) / 0.65 * Math.PI * 3)); } else { j = 0; sc = Math.max(0, 1 - (t - 0.95) / 0.2); }
-  mouth.style.setProperty('--j', j.toFixed(3)); mouth.style.setProperty('--ms', sc.toFixed(3));
-  if (a.did === 0 && t >= 0.3) {            // the jaws meet: chocolate snaps, a chunk is gone
-    a.did = 1; AU.crunch(); buzz(25); S.shake = 1; carve(choc, a.spot.p, a.spot.n, a.R, a.R * 0.55, a.seed);
-    const wp = choc.localToWorld(a.spot.p.clone()); burstAt(wp, RM ? 6 : 18, 'box', ['#5A2E1A', '#7B4528', '#9A5E36', '#3E1F10'], 2.4, 0.09, 1.0, 7, 1.0);
-    S.bites++; setGlow(Math.min(0.9, S.bites / S.nb * 0.9)); setSteps();
+  const a = S.anim; if (a.hold > 0) { a.hold -= dt; return; } a.t += dt; const t = a.t; let j = 0, sc = 1, rot = 0;      // hold: everything stops for a blink when the teeth hit
+  if (t < 0.17) { sc = backOut(t / 0.17); j = 1.3 * sm(0, 0.15, t); } else if (t < 0.27) { const k = (t - 0.17) / 0.1; j = 1.3 * (1 - k * k * k); }
+  else if (t < 0.98) { const k = (t - 0.27) / 0.19; j = (0.42 - t * 0.2) * Math.abs(Math.sin(k * Math.PI)); rot = Math.sin(k * Math.PI) * 5 * (RM ? 0.2 : 1); sc = 1 + 0.05 * Math.sin(k * Math.PI * 2); }
+  else { const k = clamp01((t - 0.98) / 0.3); sc = k < 0.35 ? 1 + 0.16 * Math.sin(k / 0.35 * Math.PI) : Math.max(0, 1 - (k - 0.35) / 0.65); }
+  mouth.style.setProperty('--j', j.toFixed(3)); mouth.style.setProperty('--ms', sc.toFixed(3)); mouth.style.setProperty('--mr', rot.toFixed(2) + 'deg');
+  if (a.did === 0 && t >= 0.27) {           // the jaws meet: chocolate snaps, a chunk is gone
+    a.did = 1; a.hold = RM ? 0 : a.last ? 0.11 : 0.06; AU.crunch(a.last); buzz(a.last ? [40, 30, 60] : [28, 20, 12]); S.shake = 1; S.sqv += a.last ? 7.5 : 5; S.kick = a.side * (a.last ? 0.2 : 0.13); carve(choc, a.spot.p, a.spot.n, a.R, a.R * 0.55, a.seed);
+    const wp = choc.localToWorld(a.spot.p.clone()); burstAt(wp, RM ? 6 : a.last ? 34 : 20, 'box', CHOC, 2.6, 0.08, 1.0, 7, 1.0); if (!RM) burstAt(wp, 5, 'box', CHOC, 1.5, 0.2, 0.55, 4, 0.8);
+    if (a.last) burstAt(wp, RM ? 5 : 22, 'oct', ['#FFE27A', '#FFC93C', '#fff'], 3, 0.07, 0.9, 3, 0.8);
+    biteWord(a.last ? 'CRACK!' : BITE_WORDS[S.bites % BITE_WORDS.length], a.last); S.bites++; setGlow(Math.min(0.9, S.bites / S.nb * 0.9)); setSteps();
   }
-  [0.4, 0.6, 0.8].forEach((m, i) => { if (a.did === i + 1 && t >= m) { a.did++; AU.munch(i); } });
-  if (t >= 1.15) { mouth.hidden = true; S.anim = null; S.lock = false;
+  CHEWS.forEach((m, i) => { if (a.did === i + 1 && t >= m) { a.did++; AU.munch(i); buzz(6); S.sqv += 0.7; const wp = choc.localToWorld(a.spot.p.clone()); wp.z += 0.35; burstAt(wp, RM ? 1 : 4, 'box', CHOC, 0.7, 0.05, 0.7, 7, 0.2); } });
+  if (a.did === 4 && t >= 1.0) { a.did++; AU.gulp(); }
+  if (t >= 1.28) { mouth.hidden = true; mouth.style.setProperty('--mr', '0deg'); S.anim = null; S.lock = false;
     if (S.bites >= S.nb) { S.st = 'burst'; S.anim = { k: 'burst', t: 0, did: 0 }; setHint('Something is moving inside'); }
     else { S.st = 'choc'; setHint('Tap again for the next bite' + biteHint()); }
     setSteps(); syncAct(); }
 }
 function stepBurst(dt) {
   const a = S.anim; a.t += dt; const k = clamp01(a.t / 0.95); S.shake = Math.max(S.shake, k * (RM ? 0.3 : 1)); setGlow(0.9 + k * 0.1);
-  if (a.t > 0.1 && Math.floor(a.t * 12) !== a.did) { a.did = Math.floor(a.t * 12); AU.shake(k); }
+  if (a.t > 0.1 && Math.floor(a.t * 12) !== a.did) { a.did = Math.floor(a.t * 12); AU.shake(k); S.sqv += (a.did % 2 ? 1 : -1) * (0.8 + k * 2.2); if (!RM && a.did % 3 === 0) burstAt(new T.Vector3(0, 0.1, 0.6), 4, 'oct', ['#FFE27A', '#fff'], 2, 0.05, 0.6, 2, 1); }
   if (a.t >= 0.95) { S.anim = null; reveal(); }
 }
 
@@ -1165,33 +1191,38 @@ function finishGame(x, id, win) {
 /* ---------- card duels: the rules and the fight are in duel.js. Nothing is ever bet or lost ---------- */
 const DU = SUP.duel.makeRules(CHARS, c => CFG.duel.cost[c.r], CFG.duel.stars, n => randInt(n)), duelsLeft = () => Math.max(0, CFG.duel.winsPerDay - (X.mDay === today() ? X.duels : 0));
 const myCards = () => CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[b.r] - RI[a.r]).map(boost), lvTag = id => (lvOf(id) > 1 ? '<i class="du-star lv">Lv ' + lvOf(id) + '</i>' : '');
-let duelSig = '';
+/* two best friends in one team make each other stronger. Only pairs the player has already found, the others stay a secret */
+const duelPal = team => PALS.find(p => X.friends.includes(p.id) && p.ids.every(id => team.some(c => c.id === id))), bond = team => { const p = duelPal(team), f = 1 + CFG.duel.friends; return p ? team.map(c => (p.ids.includes(c.id) ? Object.assign({}, c, { hp: Math.round(c.hp * f), atk: Math.round(c.atk * f), def: Math.round(c.def * f), spd: Math.round(c.spd * f), pal: true }) : c)) : team; };
+const duelLevel = () => Math.min(CFG.duel.smart.length - 1, CFG.duel.winsPerDay - duelsLeft()), LEVELS = ['Beginner', 'Regular', 'Champion'];
+let duelSig = '', duelRedraw = false;
 function renderDuel(force) {
   const left = duelsLeft(), n = Object.keys(FOUND).length, sig = left + '|' + n; if (!force && sig === duelSig) return; duelSig = sig;
   const p = $('#duelPill'), b = $('#duelBtn'); p.hidden = !left; p.textContent = left + (left === 1 ? ' paid win left' : ' paid wins left'); b.disabled = n < 3; b.textContent = n < 3 ? 'Meet 3 characters first' : 'Pick your team';
-  $('#duelWhy').textContent = (left ? 'A win pays ' + CFG.duel.kaudi + ' Kaudi. ' : 'You won all ' + CFG.duel.winsPerDay + ' paid duels today. Duel on for fun, they pay again after midnight. ') + 'Win 2 of 3 rounds against a café visitor. You never lose anything.';
+  $('#duelWhy').textContent = (left ? 'A win pays ' + CFG.duel.kaudi + ' Kaudi. ' : 'You won all ' + CFG.duel.winsPerDay + ' paid duels today. Duel on for fun, they pay again after midnight. ') + 'Win 2 of 3 rounds against a café visitor. Each win brings a cleverer one: next is a ' + LEVELS[duelLevel()].toLowerCase() + '. You never lose anything.';
 }
 function pickTeam() {
-  if (stopGame) return; const L = myCards(), cap = CFG.duel.stars, sug = DU.best(L); if (L.length < 3) return; AU.unlock();
+  if (stopGame) return; const L = myCards(), cap = CFG.duel.stars, sug = DU.best(L, bond); if (L.length < 3) return; AU.unlock();
   let T3 = X.team.map(id => L.find(c => c.id === id)).filter(Boolean); if (!DU.legal(T3)) T3 = sug || [];
-  openDlg('Pick your team', '<div class="panel-head"><h3>Pick your team</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><p class="sub">Choose 3 cards with at most ' + cap + ' stars together. In a duel, each round compares Attack, Defense or Speed. HP breaks a tie.</p><p class="du-count" id="duCount" role="status"></p><div class="du-pick" id="duPick">'
+  openDlg('Pick your team', '<div class="panel-head"><h3>Pick your team</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><p class="sub">Choose 3 cards with at most ' + cap + ' stars together. Each round compares Attack, Defense or Speed. Once per duel you can cheer: it adds a tenth of the card\'s HP. Best friends in one team get ' + Math.round(CFG.duel.friends * 100) + '% stronger.</p><p class="du-count" id="duCount" role="status"></p><div class="du-pick" id="duPick">'
     + L.map(c => '<button class="du-card" type="button" data-t="' + c.id + '" style="background:' + RAR[RI[c.r]].hex + '"><i class="du-star">' + CFG.duel.cost[c.r] + '★</i>' + lvTag(c.id) + '<img alt="" src="' + shot(c) + '"><b>' + c.name + '</b><dl>' + [['HP', c.hp], ['Attack', c.atk], ['Defense', c.def], ['Speed', c.spd]].map(([a, v]) => '<div><dt>' + a + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></button>').join('')
     + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">Find a visitor</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
-  const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>';
+  const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>' + (duelPal(T3) ? '<b class="pal">♥ ' + duelPal(T3).ids.map(id => CH[id].name).join(' and ') + ' +' + Math.round(CFG.duel.friends * 100) + '%</b>' : '');
     dlgB.querySelectorAll('[data-t]').forEach(b => { const on = T3.some(c => c.id === b.dataset.t); b.setAttribute('aria-pressed', on); }); $('#duGo').disabled = !DU.legal(T3); };
   $('#duPick').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; const c = L.find(x => x.id === b.dataset.t), at = T3.indexOf(c); if (at >= 0) T3 = T3.filter(x => x !== c); else if (T3.length < 3) T3 = T3.concat(c); else { $('#duCount').innerHTML = '<b class="over">You have 3 cards. Tap one of them to take it out first.</b>'; AU.bad(); return; } AU.tick(); draw(); });
   onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; adoptPending(false); X.team = T3.map(c => c.id); saveProgress(); startDuel(T3); }); draw(); dlg.scrollTop = 0;
 }
-function startDuel(team) {
+function startDuel(raw) {
+  const team = bond(raw);
   if (stopGame) return; AU.unlock(); openDlg('Card duel', '<div class="panel-head"><h3>Card duel</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="du" id="duHost"></div>'); onDlg('#dQuit', () => dlg.close()); dlg.scrollTop = 0;
-  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? '' : lvTag(c.id), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
-  stopGame = SUP.duel.run($('#duHost'), { rules: DU, team, foe: DU.visitor(team), smart: CFG.duel.smart, rand: randInt, AU, buzz, look, end: win => endDuel(win, team) });
+  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? '' : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="Best friends">♥</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
+  duelRedraw = false; const stop = SUP.duel.run($('#duHost'), { rules: DU, team, foe: DU.visitor(team), smart: CFG.duel.smart[duelLevel()], level: LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, end: win => endDuel(win, raw) });
+  stopGame = () => { stop(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
 }
 function endDuel(win, team) {                         // pays at once, then hands back what the last button opens
-  let paid = false, news = []; if (win) { adoptPending(false); paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); afterChange(); }
+  let paid = false, news = []; if (win) { adoptPending(false); paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); duelRedraw = true; }      // the coins on screen wait for the end of the fight, or they would give the winner away
   return () => {
-    endGame(); if (win) { AU.reveal(2); buzz([20, 30, 40]); }
-    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
+    endGame(); if (win) { AU.win(); buzz([20, 30, 40, 30, 60]); } else AU.lose();
+    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
       + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Next visitor</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
     onDlg('#dTeam', pickTeam); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => startDuel(team)).focus();
   };
@@ -1366,9 +1397,10 @@ function tick(now) {
     }
     S.crk *= Math.pow(0.02, dt); if (S.st === 'foil') AU.crinkle(S.crk > 0.03 ? S.crk : 0);
     S.shake *= Math.pow(0.03, dt); S.yaw += S.yawV * dt; S.yawV *= Math.pow(0.05, dt);
-    const sk = S.shake * (RM ? 0.3 : 1);
-    eggRoot.rotation.set(Math.sin(S.t * 1.3 + 1) * 0.02, S.yaw + Math.sin(S.t * 0.6) * 0.22, Math.sin(S.t * 1.7) * 0.035 + Math.sin(S.t * 46) * sk * 0.06);
-    eggRoot.position.y = Math.sin(S.t * 2.1) * 0.03 + Math.sin(S.t * 53) * sk * 0.02;
+    const sk = S.shake * (RM ? 0.3 : 1), h = dt / 2; for (let i = 0; i < 2; i++) { S.sqv += (-260 * S.sq - 13 * S.sqv) * h; S.sq += S.sqv * h; } S.kick *= Math.pow(0.004, dt); const sq = Math.max(-0.16, Math.min(0.24, S.sq)) * (RM ? 0.25 : 1);      // sq: how squashed the egg is, it springs back like jelly
+    eggRoot.scale.set(1 + sq * 0.55, 1 - sq, 1 + sq * 0.55);
+    eggRoot.rotation.set(Math.sin(S.t * 1.3 + 1) * 0.02, S.yaw + Math.sin(S.t * 0.6) * 0.22, Math.sin(S.t * 1.7) * 0.035 + Math.sin(S.t * 46) * sk * 0.06 + S.kick * (RM ? 0.3 : 1));
+    eggRoot.position.y = Math.sin(S.t * 2.1) * 0.03 + Math.sin(S.t * 53) * sk * 0.02 - sq * 0.9; eggRoot.position.z = -Math.max(0, sq) * 0.9;
   }
   if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'chomp') stepChomp(dt); else if (k === 'burst') stepBurst(dt); }
   if (S.st === 'reveal') stepReveal(dt);

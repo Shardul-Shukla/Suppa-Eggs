@@ -12,9 +12,9 @@ window.SUP = {
     // mini games. Only the first winsPerDay wins each day pay and warm an egg; from hardAfter wins on they are a bit harder
     play: { kaudi: 50, chest: 0.15, winsPerDay: 9, warmMinutes: 20, hardAfter: 5 },
 
-    // card duels. stars: the most a team may have, smart: how often a visitor thinks before choosing (0 never, 1 always)
+    // card duels. stars: the most a team may have, smart: how often a visitor thinks before choosing (0 never, 1 always), for the first, second and third win of the day. friends: bonus for best friends in one team
     // cost: how many of those stars each rarity uses
-    duel: { cost: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 6 }, stars: 10, winsPerDay: 3, kaudi: 100, smart: 0.6 },
+    duel: { cost: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 6 }, stars: 10, winsPerDay: 3, kaudi: 100, smart: [0.3, 0.6, 0.85], friends: 0.1 },
 
     // shop
     eggPrice: { common: 500, uncommon: 1000, rare: 2500, epic: 6000, legendary: 15000, mythic: 40000 },
