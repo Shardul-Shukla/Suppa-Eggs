@@ -12,7 +12,7 @@ const RAR = [
 ];
 const RI = Object.fromEntries(RAR.map((r, i) => [r.id, i]));
 const CHARS = SUP.chars, CFG = SUP.config;
-const DEV = new URLSearchParams(location.search).has('dev');      // open the page with ?dev to get the test tools
+const DEV = ['localhost', '127.0.0.1'].includes(location.hostname) && new URLSearchParams(location.search).has('dev');      // test tools: only on this PC, with ?dev in the address
 CHARS.forEach((c, i) => c.no = i + 1);
 
 /* ---------- audio: everything is synthesized, nothing is downloaded ---------- */
