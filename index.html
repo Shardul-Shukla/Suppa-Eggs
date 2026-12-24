@@ -19,6 +19,7 @@
       <span>SupEggs</span>
     </a>
     <div class="top-r">
+      <button class="lvl" id="meBtn" type="button"><span>1</span></button>
       <span class="purse" id="purseK"></span>
       <span class="purse" id="purseG"></span>
       <button class="btn quiet" id="skipBtn2" type="button" hidden>Skip intro</button>
@@ -81,7 +82,7 @@
         <button type="button" data-tab="cafe"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5Z"/><path d="M17 11.500h1.500a2.500 2.500 0 0 1 0 5H17M8 3.500c-1 1.200 1 2 0 3.500M12.500 3.500c-1 1.200 1 2 0 3.500"/></svg>Café<i class="dot" id="cafeDot" hidden></i></button>
         <button type="button" data-tab="eggs"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.5c4.6 0 7.5 6.300 7.500 11 0 5-3.400 8-7.500 8s-7.500-3-7.500-8c0-4.700 2.900-11 7.500-11Z"/><path d="M5 14l3.500-2.500L12 14l3.500-2.500L19 14"/></svg>Nest</button>
         <button type="button" data-tab="play"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.500" y="6.500" width="19" height="12" rx="6"/><path d="M8 10v5M5.500 12.500h5"/><circle cx="16" cy="12.500" r="1.300"/></svg>Play</button>
-        <button type="button" data-tab="shop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h16l-1.300 11H5.300Z"/><path d="M8.500 9.500V7a3.500 3.500 0 0 1 7 0v2.500"/></svg>Shop<i class="dot" id="shopDot" hidden></i></button>
+        <button type="button" data-tab="shop"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500h16l-1.300 11H5.300Z"/><path d="M8.500 9.500V7a3.500 3.500 0 0 1 7 0v2.500"/></svg>Shop<i class="dot" id="shopDot" hidden></i><svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V8a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="10.500" rx="3" fill="currentColor"/></svg></button>
         <button type="button" data-tab="album"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2.500"/><path d="M10 5l.5-1.500 10 2.500-3.500 13.500-3-.700"/></svg>Album</button>
       </nav>
 
@@ -157,8 +158,10 @@
       <div class="view" data-view="play" hidden>
         <section class="panel" aria-labelledby="duelH">
           <div class="panel-head"><h3 id="duelH">Card duels</h3><span class="pill" id="duelPill" hidden></span></div>
-          <p class="sub" id="duelWhy"></p>
+          <div id="duelLock" hidden></div>
+          <div id="duelBody"><p class="sub" id="duelWhy"></p>
           <button class="btn primary" id="duelBtn" type="button"></button>
+          <button class="btn" id="netBtn" type="button"></button></div>
         </section>
         <section class="panel" aria-labelledby="playH">
           <div class="panel-head"><h3 id="playH"></h3><span class="pill" id="playPill" hidden></span></div>
@@ -171,10 +174,11 @@
       <div class="view" data-view="shop" hidden>
         <section class="panel" aria-labelledby="shopH">
           <h3 id="shopH">Shop</h3>
+          <div id="shopLock" hidden></div>
           <div class="seg" id="shopSeg" role="group" aria-label="What to shop for"><button type="button" data-seg="eggs" aria-pressed="true">Eggs</button><button type="button" data-seg="clothes" aria-pressed="false">Clothes<i class="dot" id="segDot" hidden></i></button></div>
           <div id="eggShop"><div class="goods" id="goods"></div>
           <button class="btn quiet" id="oddsBtn" type="button">See all chances</button></div>
-          <div id="rackShop" hidden><p class="sub">Tap a piece to try it on before you buy. Clothes fit everyone and only change how they look.</p><div id="rack"></div></div>
+          <div id="rackShop" hidden><p class="sub" id="rackSub">Tap a piece to try it on before you buy. Clothes fit everyone and only change how they look.</p><div id="rack"></div></div>
         </section>
       </div>
 
@@ -197,6 +201,7 @@
 <script src="js/cafe.js"></script>
 <script src="js/minigames.js"></script>
 <script src="js/duel.js"></script>
+<script src="js/online.js"></script>
 <script src="js/game.js"></script>
 </body>
 </html>
