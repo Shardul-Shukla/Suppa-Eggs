@@ -176,79 +176,87 @@ function fan(g, cx, cy, cz, s, n, len, dl, a0, da, w, cols) {   // feathers fann
 }
 
 /* ---------- the first characters; the rest of the roster is in characters.js ---------- */
+const own = (g, slot) => { const q = new T.Group(); q.userData.own = slot; g.add(q); return q; };      // parts that make room for clothes
 const B = {
-  mossle(g) { const gr = '#7BCB6B', dk = '#5BAE52';
+  mossle(g) { const gr = '#7BCB6B', dk = '#5BAE52', lg = own(g, 'suit'), ht = own(g, 'hat');
     part(g, G.s, gr, { p: [0, -0.15, 0], s: [0.95, 0.8, 0.85] }); part(g, G.s, '#E8F7C8', { p: [0, -0.28, 0.5], s: [0.62, 0.5, 0.45], ol: 0 });
     eyes(g, 0.62, 0.5, 0.42, 0.3); smile(g, 0.04, 0.93, 0.3);
-    for (const s of [-1, 1]) { part(g, G.s, dk, { p: [s * 0.55, -0.88, 0.35], s: [0.34, 0.17, 0.42] }); part(g, G.s, '#F7A8A0', { p: [s * 0.62, 0.12, 0.78], s: [0.14, 0.1, 0.05], ol: 0 }); }
-    for (let i = -1; i <= 1; i++) part(g, G.c, dk, { p: [i * 0.2, 0.86 + (i ? 0 : 0.1), -0.1], s: [0.1, 0.3, 0.1], r: [0, 0, -i * 0.35] }); },
-  kiri(g) { const sk = '#FFD3B0';
+    for (const s of [-1, 1]) { part(lg, G.s, dk, { p: [s * 0.55, -0.88, 0.35], s: [0.34, 0.17, 0.42] }); part(g, G.s, '#F7A8A0', { p: [s * 0.62, 0.12, 0.78], s: [0.14, 0.1, 0.05], ol: 0 }); }
+    for (let i = -1; i <= 1; i++) part(ht, G.c, dk, { p: [i * 0.2, 0.86 + (i ? 0 : 0.1), -0.1], s: [0.1, 0.3, 0.1], r: [0, 0, -i * 0.35] }); },
+  kiri(g) { const sk = '#FFD3B0', lg = own(g, 'suit'), ht = own(g, 'hat'); part(own(g, '+hat'), G.s, '#5A2E1A', { p: [0, 0.76, -0.12], s: [0.71, 0.6, 0.6] });
     part(g, G.s, '#16A394', { p: [0, -0.35, 0], s: [0.55, 0.7, 0.45] }); part(g, G.s, sk, { p: [0, 0.62, 0], s: [0.66, 0.62, 0.6] });
-    part(g, G.y, '#FF5A4E', { p: [0, 1.0, 0], s: [0.82, 0.06, 0.82] }); part(g, G.y, '#FF5A4E', { p: [0, 1.22, 0], s: [0.5, 0.3, 0.5] }); part(g, G.y, '#FFC93C', { p: [0, 1.08, 0], s: [0.515, 0.07, 0.515], ol: 0 });
+    part(ht, G.y, '#FF5A4E', { p: [0, 1.0, 0], s: [0.82, 0.06, 0.82] }); part(ht, G.y, '#FF5A4E', { p: [0, 1.22, 0], s: [0.5, 0.3, 0.5] }); part(ht, G.y, '#FFC93C', { p: [0, 1.08, 0], s: [0.515, 0.07, 0.515], ol: 0 });
     for (const s of [-1, 1]) {
       part(g, G.s, INKC, { p: [s * 0.22, 0.66, 0.56], s: [0.07, 0.1, 0.05], ol: 0 }); part(g, G.s, '#FF9AA2', { p: [s * 0.38, 0.5, 0.5], s: [0.11, 0.07, 0.04], ol: 0 });
-      part(g, G.s, sk, { p: [s * 0.66, -0.3, 0], s: [0.17, 0.42, 0.17], r: [0, 0, s * 0.3] }); part(g, G.y, '#3B5C9E', { p: [s * 0.2, -1.0, 0], s: [0.15, 0.5, 0.15] });
-      part(g, G.s, '#FF5A4E', { p: [s * 0.2, -1.28, 0.08], s: [0.22, 0.12, 0.32] }); }
+      part(g, G.s, sk, { p: [s * 0.66, -0.3, 0], s: [0.17, 0.42, 0.17], r: [0, 0, s * 0.3] }); part(lg, G.y, '#3B5C9E', { p: [s * 0.2, -1.0, 0], s: [0.15, 0.5, 0.15] });
+      part(lg, G.s, '#FF5A4E', { p: [s * 0.2, -1.28, 0.08], s: [0.22, 0.12, 0.32] }); }
     smile(g, 0.5, 0.58, 0.16); },
-  fennix(g) { const or = '#FF8A3D', cr = '#FFF1D6';
+  fennix(g) { const or = '#FF8A3D', cr = '#FFF1D6', lg = own(g, 'suit');
     part(g, G.s, or, { p: [0, -0.55, 0], s: [0.72, 0.78, 0.62] }); part(g, G.s, cr, { p: [0, -0.55, 0.4], s: [0.46, 0.55, 0.3], ol: 0 });
     part(g, G.s, or, { p: [0, 0.5, 0], s: [0.8, 0.66, 0.68] }); part(g, G.s, cr, { p: [0, 0.3, 0.55], s: [0.42, 0.3, 0.3] }); part(g, G.s, INKC, { p: [0, 0.4, 0.84], s: [0.1, 0.07, 0.07], ol: 0 });
     for (const s of [-1, 1]) {
       part(g, G.c, or, { p: [s * 0.5, 1.2, 0], s: [0.3, 0.7, 0.22], r: [0, 0, -s * 0.25] }); part(g, G.c, '#FFB0A0', { p: [s * 0.5, 1.12, 0.1], s: [0.16, 0.45, 0.1], r: [0, 0, -s * 0.25], ol: 0 });
-      part(g, G.c, cr, { p: [s * 0.7, 0.35, 0.2], s: [0.2, 0.35, 0.2], r: [0, 0, s * 1.2] }); part(g, G.s, '#7A3B16', { p: [s * 0.32, -1.25, 0.25], s: [0.24, 0.14, 0.34] });
+      part(g, G.c, cr, { p: [s * 0.7, 0.35, 0.2], s: [0.2, 0.35, 0.2], r: [0, 0, s * 1.2] }); part(lg, G.s, '#7A3B16', { p: [s * 0.32, -1.25, 0.25], s: [0.24, 0.14, 0.34] });
       part(g, G.s, INKC, { p: [s * 0.3, 0.62, 0.62], s: [0.08, 0.12, 0.06], ol: 0 }); part(g, G.s, '#fff', { p: [s * 0.3 - 0.02, 0.67, 0.67], s: 0.025, ol: 0 }); }
     [[0.8, -0.6, -0.3, 0.34, or], [1.05, -0.2, -0.4, 0.3, '#FFA53D'], [1.1, 0.25, -0.4, 0.26, '#FFC93C']].forEach(t => part(g, G.s, t[4], { p: [t[0], t[1], t[2]], s: t[3] }));
     part(g, G.c, '#FF5A4E', { p: [1.08, 0.75, -0.4], s: [0.24, 0.6, 0.24] }); part(g, G.c, '#FFE066', { p: [1.08, 0.7, -0.4], s: [0.14, 0.4, 0.14], ol: 0 }); },
-  orla(g) { const sk = '#FFD3B0';
-    part(g, G.c, '#8E5BD6', { p: [0, -0.55, 0], s: [0.9, 1.7, 0.8] }); part(g, G.y, '#FFC93C', { p: [0, -0.3, 0], s: [0.36, 0.09, 0.32], ol: 0 });
+  orla(g) { const sk = '#FFD3B0', ht = own(g, 'hat');
+    part(own(g, 'suit'), G.c, '#8E5BD6', { p: [0, -0.55, 0], s: [0.9, 1.7, 0.8] }); part(own(g, '+suit'), G.s, '#8E5BD6', { p: [0, -0.35, 0], s: [0.5, 0.7, 0.45] }); part(g, G.y, '#FFC93C', { p: [0, -0.3, 0], s: [0.36, 0.09, 0.32], ol: 0 });
     part(g, G.s, '#3A2A6B', { p: [0, 0.72, -0.12], s: [0.6, 0.55, 0.5] }); part(g, G.s, sk, { p: [0, 0.62, 0.04], s: [0.55, 0.52, 0.5] });
-    part(g, G.y, '#5B3FB5', { p: [0, 1.0, 0], s: [0.85, 0.05, 0.85] }); part(g, G.c, '#5B3FB5', { p: [0.04, 1.5, 0], s: [0.6, 1.0, 0.6], r: [0, 0, -0.12] }); part(g, G.o, '#FFC93C', { p: [0.14, 2.03, 0], s: 0.15 });
+    part(ht, G.y, '#5B3FB5', { p: [0, 1.0, 0], s: [0.85, 0.05, 0.85] }); part(ht, G.c, '#5B3FB5', { p: [0.04, 1.5, 0], s: [0.6, 1.0, 0.6], r: [0, 0, -0.12] }); part(ht, G.o, '#FFC93C', { p: [0.14, 2.03, 0], s: 0.15 });
     for (const s of [-1, 1]) { part(g, G.s, INKC, { p: [s * 0.2, 0.64, 0.5], s: [0.06, 0.09, 0.05], ol: 0 }); part(g, G.s, '#FF9AA2', { p: [s * 0.33, 0.52, 0.45], s: [0.09, 0.06, 0.04], ol: 0 }); part(g, G.s, '#7A47C2', { p: [s * 0.6, -0.1, 0.1], s: [0.17, 0.4, 0.17], r: [0, 0, s * 0.4] }); }
     smile(g, 0.5, 0.52, 0.13); part(g, G.y, '#9A6A3A', { p: [0.95, -0.25, 0.25], s: [0.05, 2.0, 0.05] }); part(g, G.s, '#FFE066', { p: [0.95, 0.9, 0.25], s: 0.2 }); part(g, G.s, sk, { p: [0.84, -0.1, 0.25], s: 0.12 }); },
-  draqo(g) { const gd = '#FFB020', rd = '#FF5A4E';
+  draqo(g) { const gd = '#FFB020', rd = '#FF5A4E', lg = own(g, 'suit'), bk = own(g, 'back');
     part(g, G.s, gd, { p: [0, -0.4, 0], s: [0.85, 0.95, 0.75] }); part(g, G.s, '#FFF0B8', { p: [0, -0.45, 0.42], s: [0.55, 0.7, 0.3], ol: 0 });
     part(g, G.s, gd, { p: [0, 0.7, 0.05], s: [0.72, 0.62, 0.66] }); part(g, G.s, gd, { p: [0, 0.55, 0.6], s: [0.4, 0.28, 0.35] }); eyes(g, 0.84, 0.5, 0.3, 0.17);
-    for (const s of [-1, 1]) { dots(g, [[s * 0.14, 0.62, 0.93]], INKC, 0.05); part(g, G.c, '#FFF7E0', { p: [s * 0.3, 1.3, -0.05], s: [0.12, 0.45, 0.12], r: [0, 0, -s * 0.3] }); part(g, G.s, gd, { p: [s * 0.4, -1.3, 0.3], s: [0.3, 0.16, 0.38] }); }
+    for (const s of [-1, 1]) { dots(g, [[s * 0.14, 0.62, 0.93]], INKC, 0.05); part(g, G.c, '#FFF7E0', { p: [s * 0.3, 1.3, -0.05], s: [0.12, 0.45, 0.12], r: [0, 0, -s * 0.3] }); part(lg, G.s, gd, { p: [s * 0.4, -1.3, 0.3], s: [0.3, 0.16, 0.38] }); }
     for (let i = 0; i < 3; i++) part(g, G.c, rd, { p: [0, 1.12 - i * 0.05, -0.3 - i * 0.28], s: [0.1, 0.3, 0.1], r: [-0.5 - i * 0.2, 0, 0] });
-    for (const s of [-1, 1]) fan(g, s * 0.65, 0.2, -0.5, s, 3, 0.9, 0.12, 0.5, 0.4, 0.16, [rd, '#FF8A80', rd]);
+    for (const s of [-1, 1]) fan(bk, s * 0.65, 0.2, -0.5, s, 3, 0.9, 0.12, 0.5, 0.4, 0.16, [rd, '#FF8A80', rd]);
     [[0.5, -1.0, -0.5, 0.3], [0.85, -0.95, -0.7, 0.24], [1.12, -0.75, -0.8, 0.18]].forEach(t => part(g, G.s, gd, { p: [t[0], t[1], t[2]], s: t[3] })); part(g, G.c, rd, { p: [1.2, -0.55, -0.85], s: [0.14, 0.34, 0.14], r: [0, 0, -0.5] }); },
-  aurelia(g) { const rd = '#FF5A4E', og = '#FF8A3D', gd = '#FFC93C';
+  aurelia(g) { const rd = '#FF5A4E', og = '#FF8A3D', gd = '#FFC93C', lg = own(g, 'suit'), bk = own(g, 'back'), ht = own(g, 'hat');
     part(g, G.s, rd, { p: [0, -0.25, 0], s: [0.62, 0.85, 0.55] }); part(g, G.s, gd, { p: [0, -0.3, 0.3], s: [0.4, 0.6, 0.28], ol: 0 });
     part(g, G.s, og, { p: [0, 0.8, 0.05], s: [0.48, 0.46, 0.45] }); part(g, G.c, gd, { p: [0, 0.72, 0.55], s: [0.14, 0.3, 0.14], r: [Math.PI / 2, 0, 0] }); eyes(g, 0.9, 0.4, 0.2, 0.12);
-    [-1, 0, 1].forEach(i => part(g, G.c, i ? og : rd, { p: [i * 0.15, 1.35 - Math.abs(i) * 0.08, -0.05], s: [0.1, 0.5, 0.1], r: [0, 0, -i * 0.35] }));
-    for (const s of [-1, 1]) { fan(g, s * 0.45, 0.2, -0.15, s, 6, 1.2, 0.08, 0.35, 0.22, 0.14, [rd, og, gd]); part(g, G.y, gd, { p: [s * 0.18, -1.2, 0.05], s: [0.06, 0.4, 0.06], ol: 0.02 }); }
+    [-1, 0, 1].forEach(i => part(ht, G.c, i ? og : rd, { p: [i * 0.15, 1.35 - Math.abs(i) * 0.08, -0.05], s: [0.1, 0.5, 0.1], r: [0, 0, -i * 0.35] }));
+    for (const s of [-1, 1]) { fan(bk, s * 0.45, 0.2, -0.15, s, 6, 1.2, 0.08, 0.35, 0.22, 0.14, [rd, og, gd]); part(lg, G.y, gd, { p: [s * 0.18, -1.2, 0.05], s: [0.06, 0.4, 0.06], ol: 0.02 }); }
     fan(g, 0, -0.7, -0.4, 1, 5, 1.4, 0.1, Math.PI - 0.55, 0.275, 0.16, [gd, og, rd]);
-    part(g, G.tf, gd, { p: [0, 1.6, 0], s: 0.5, r: [1.25, 0, 0], ol: 0.025 }); },
-  takku(g) { const y = '#FFC93C';
+    part(ht, G.tf, gd, { p: [0, 1.6, 0], s: 0.5, r: [1.25, 0, 0], ol: 0.025 }); },
+  takku(g) { const y = '#FFC93C', lg = own(g, 'suit');
     part(g, G.s, y, { p: [0, -0.1, 0], s: [1.05, 1.0, 0.95] }); part(g, G.s, '#FFF3B0', { p: [0, -0.35, 0.62], s: [0.7, 0.5, 0.35], ol: 0 });
     eyes(g, 0.25, 0.78, 0.38, 0.24); smile(g, -0.15, 0.92, 0.34); part(g, G.tf, '#16A394', { p: [0, -0.55, 0], s: 0.95, r: [Math.PI / 2, 0, 0], ol: 0.025 });
     for (const s of [-1, 1]) { part(g, G.s, '#FF9AA2', { p: [s * 0.62, -0.05, 0.7], s: [0.16, 0.1, 0.06], ol: 0 }); part(g, G.s, y, { p: [s * 1.05, -0.15, 0.2], s: 0.22 });
-      part(g, G.s, '#FF5A4E', { p: [s * 0.45, -1.1, 0.35], s: [0.34, 0.16, 0.42] }); part(g, G.c, '#FF5A4E', { p: [s * 0.38, 0.95, 0], s: [0.14, 0.4, 0.14], r: [0, 0, -s * 0.4] }); }
-    part(g, G.c, '#FF5A4E', { p: [0, 1.05, 0], s: [0.14, 0.45, 0.14] }); },
-  ary(g) { const t = '#16A394';
+      part(lg, G.s, '#FF5A4E', { p: [s * 0.45, -1.1, 0.35], s: [0.34, 0.16, 0.42] }); part(g, G.c, '#FF5A4E', { p: [s * 0.38, 0.95, 0], s: [0.14, 0.4, 0.14], r: [0, 0, -s * 0.4] }); }
+    part(own(g, 'hat'), G.c, '#FF5A4E', { p: [0, 1.05, 0], s: [0.14, 0.45, 0.14] }); },
+  ary(g) { const t = '#16A394', lg = own(g, 'suit');
     part(g, G.s, t, { p: [0, -0.1, 0], s: [0.75, 1.2, 0.7] }); part(g, G.s, '#9CE8DC', { p: [0, -0.35, 0.42], s: [0.5, 0.75, 0.3], ol: 0 });
     eyes(g, 0.5, 0.55, 0.3, 0.2); smile(g, 0.2, 0.66, 0.2); part(g, G.o, '#FFC93C', { p: [0, 0.98, 0.6], s: [0.16, 0.16, 0.08] });
     for (const s of [-1, 1]) { part(g, G.c, t, { p: [s * 0.42, 1.55, 0], s: [0.22, 0.9, 0.18], r: [0, 0, -s * 0.2] }); part(g, G.c, '#FF9AA2', { p: [s * 0.42, 1.5, 0.08], s: [0.11, 0.62, 0.08], r: [0, 0, -s * 0.2], ol: 0 });
-      part(g, G.s, t, { p: [s * 0.78, -0.3, 0.15], s: [0.16, 0.36, 0.16], r: [0, 0, s * 0.3] }); part(g, G.s, '#FFC93C', { p: [s * 0.3, -1.3, 0.2], s: [0.28, 0.14, 0.38] }); } }
+      part(g, G.s, t, { p: [s * 0.78, -0.3, 0.15], s: [0.16, 0.36, 0.16], r: [0, 0, s * 0.3] }); part(lg, G.s, '#FFC93C', { p: [s * 0.3, -1.3, 0.2], s: [0.28, 0.14, 0.38] }); } }
 };
-Object.assign(B, SUP.makeBuilders({ part, G, eyes, smile, fan, dots, INKC }));
+Object.assign(B, SUP.makeBuilders({ part, G, eyes, smile, fan, dots, INKC, own }));
 /* ---------- levels: 1 to 10, paid with crumbs. Some levels bring something to see ---------- */
 const LV = CFG.level, LV_NEW = { 3: 'Bow tie', 5: 'Backflip', 7: 'Floating stars', 10: 'Golden crown' };
 const lvOf = id => X.lv[id] || 1, lvCost = c => lvOf(c.id) * LV.step[c.r], tier = id => Object.keys(LV_NEW).filter(n => lvOf(id) >= n).length;
 const boost = c => { const f = 1 + (lvOf(c.id) - 1) * LV.bonus; return Object.assign({}, c, { hp: Math.round(c.hp * f), atk: Math.round(c.atk * f), def: Math.round(c.def * f), spd: Math.round(c.spd * f) }); };      // the card as it counts in duels
 const BOW_Y = { mossle: -0.5, takku: -0.62, ary: -0.12, aurelia: 0.24, draqo: 0.06, tidarion: 0.42 };      // where the neck is, for everyone who is not built like the others
-function dress(g, id, top) {                          // puts the outfit on, returns the stars so they can turn
+/* ---------- clothes: bought once, worn by anyone. The pieces are in outfits.js ---------- */
+const SLOTS = SUP.slots, PIECES = SUP.outfits, PIECE = Object.fromEntries(PIECES.map(p => [p.id, p])), WEAR = SUP.makeOutfits({ T, part, G, fan });
+const wornBy = id => X.wear[id] || {}, wearCode = w => SLOTS.reduce((a, s) => a * 4 + (w[s.id] ? 1 + PIECES.filter(p => p.slot === s.id).findIndex(p => p.id === w[s.id]) : 0), 0);      // 0 to 255, one number for every way to dress
+const lookOf = id => tier(id) + wearCode(wornBy(id)) / 1000, hasTag = (id, tag) => !!tag && Object.values(wornBy(id)).some(p => PIECE[p].tag === tag);
+function strip(g, w) { g.children.filter(q => { const o = q.userData.own; return o && (o[0] === '+' ? !w[o.slice(1)] : w[o]); }).forEach(q => g.remove(q)); }      // takes off what the clothes replace
+function dress(g, id, top, w) {                       // puts the outfit on, returns the stars so they can turn. w: the clothes
   const lv = lvOf(id); let orbit = null;
   if (lv >= 3) { const y = id in BOW_Y ? BOW_Y[id] : -0.06; g.updateMatrixWorld(true); const hit = new T.Raycaster(new T.Vector3(0, y, 6), new T.Vector3(0, 0, -1)).intersectObject(g, true).find(h => h.object.material.side !== T.BackSide), b = new T.Group(); b.position.set(0, y, (hit ? hit.point.z : 0.5) + 0.05); g.add(b);
     for (const s of [-1, 1]) part(b, G.c, '#FF4FA0', { p: [s * 0.17, 0, 0], s: [0.15, 0.3, 0.09], r: [0, 0, s * Math.PI / 2], ol: 0.03 }); part(b, G.s, '#FFC93C', { p: [0, 0, 0.04], s: [0.09, 0.1, 0.09], ol: 0.025 }); }
   if (lv >= 7) { orbit = new T.Group(); orbit.rotation.y = 0.63; for (let i = 0; i < 5; i++) { const a = i / 5 * Math.PI * 2; part(orbit, G.o, ['#FFC93C', '#FF86A8', '#8EE3F5'][i % 3], { p: [Math.sin(a) * 1.3, Math.sin(i * 2.4) * 0.55, Math.cos(a) * 1.3], s: [0.1, 0.15, 0.1], ol: 0.025 }); } g.add(orbit); }
-  if (lv >= 10) { const c = new T.Group(); c.position.set(0, top + 0.16, 0); g.add(c); part(c, G.y, '#FFC93C', { s: [0.36, 0.16, 0.36], ol: 0.03 }); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, x = Math.sin(a) * 0.31, z = Math.cos(a) * 0.31; part(c, G.c, '#FFC93C', { p: [x, 0.2, z], s: [0.1, 0.28, 0.1], ol: 0.025 }); part(c, G.s, i % 2 ? '#8EE3F5' : '#FF5A4E', { p: [x * 1.16, 0, z * 1.16], s: 0.05, ol: 0 }); } }
+  if (lv >= 10 && !w.hat) { const c = new T.Group(); c.position.set(0, top + 0.16, 0); g.add(c); part(c, G.y, '#FFC93C', { s: [0.36, 0.16, 0.36], ol: 0.03 }); for (let i = 0; i < 7; i++) { const a = i / 7 * Math.PI * 2, x = Math.sin(a) * 0.31, z = Math.cos(a) * 0.31; part(c, G.c, '#FFC93C', { p: [x, 0.2, z], s: [0.1, 0.28, 0.1], ol: 0.025 }); part(c, G.s, i % 2 ? '#8EE3F5' : '#FF5A4E', { p: [x * 1.16, 0, z * 1.16], s: 0.05, ol: 0 }); } }
+  SLOTS.forEach(s => { if (w[s.id]) WEAR.put(g, CH[id], s.id, w[s.id], !!w.suit); });
   return orbit;
 }
-function buildChar(c, plain) {
-  const inner = new T.Group(); B[c.id](inner); inner.updateMatrixWorld(true);
+function buildChar(c, plain, trial) {                  // plain: as they came out of the egg, trial: clothes to try on instead of their own
+  const inner = new T.Group(), w = plain ? {} : trial || wornBy(c.id); B[c.id](inner); strip(inner, {}); inner.updateMatrixWorld(true);
   const box = new T.Box3().setFromObject(inner), size = box.getSize(new T.Vector3()), ctr = box.getCenter(new T.Vector3());
-  const k = Math.min(1.8 / size.y, 2.4 / size.x), orbit = plain ? null : dress(inner, c.id, box.max.y);
+  if (Object.keys(w).length) { inner.clear(); B[c.id](inner); strip(inner, w); }      // the size comes from the plain character, so nobody shrinks under a tall hat
+  const k = Math.min(1.8 / size.y, 2.4 / size.x), orbit = plain ? null : dress(inner, c.id, box.max.y, w);
   inner.scale.setScalar(k); inner.position.set(-ctr.x * k, -box.min.y * k, -ctr.z * k);
   const root = new T.Group(); root.add(inner); root.userData.orbit = orbit; return root;
 }
@@ -471,7 +479,7 @@ function buildCard(c) {
 /* ---------- inventory, tray, album ---------- */
 const mkInv = () => ({ common: 0, uncommon: 0, rare: 0 });
 const W = { kaudi: 0, gems: 0 };
-const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, deco: [], vId: '', vSeen: '', vDone: '', g: 0 });      // g: how far the guided start is, 9 when it is over
+const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', g: 0 });      // g: how far the guided start is, 9 when it is over
 const JOBS = ['Stir the chocolate', 'Bake the buns', 'Serve the tables', 'Sweep the floor', 'Sing for guests'];
 const newC = () => ({ jobs: JOBS.map(() => null), at: 0, ms: 0, sum: 0 });
 const C = newC();                                 // the café. jobs: character ids, at: last time it was counted, ms: how much of the till time is used, sum: Kaudi earned times milliseconds
@@ -612,6 +620,9 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
 const STORE = { uid: null, ref: null, rev: 0, booted: false, cloud: false, synced: false, canWrite: true, lsOk: true, busy: false, dirty: false, failed: false, pending: null };
 const toInt = (v, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : null);
+function cleanWear(v, own, found) {                    // only known characters in clothes the player has, each in the right place
+  const out = {}; if (v && typeof v === 'object') Object.keys(found).forEach(id => { const w = v[id], k = {}; if (w && typeof w === 'object') SLOTS.forEach(s => { if (own.includes(w[s.id]) && PIECE[w[s.id]].slot === s.id) k[s.id] = w[s.id]; }); if (Object.keys(k).length) out[id] = k; }); return out;
+}
 function clean(d) {                                   // anything read back is checked, a damaged save is ignored rather than trusted
   if (!d || typeof d !== 'object' || d.v !== 1 || !d.inv || typeof d.inv !== 'object') return null;
   const rev = toInt(d.rev, 0, 1e9); if (rev === null) return null;
@@ -626,6 +637,7 @@ function clean(d) {                                   // anything read back is c
     kinds: ids(e.kinds, Object.keys(SUP.games)), done: ids(e.done, CFG.missions.map(m => m.id).concat('all')),
     deco: ids(e.deco, SUP.guests.map(v => v.deco)), vId: SUP.guests.some(v => v.id === e.vId) ? e.vId : '', vSeen: dayOk(e.vSeen), vDone: dayOk(e.vDone),
     lv: Object.fromEntries(Object.keys(found).map(id => [id, toInt((e.lv || {})[id], 1, LV.max) || 1]).filter(p => p[1] > 1)),
+    own: ids(e.own, PIECES.map(p => p.id)), wear: cleanWear(e.wear, ids(e.own, PIECES.map(p => p.id)), found),
     week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)) });
   const g = e ? toInt(e.g, 0, 9) : null; X0.g = g !== null ? g : Object.keys(found).length ? 9 : 0;          // players from before the guided start never see it
   const k = d.c && typeof d.c === 'object' && Array.isArray(d.c.jobs) ? d.c : null, C0 = newC();
@@ -870,7 +882,7 @@ function reveal(view) {                         // view: a character from the al
   const rn = $('#rvNew'); rn.textContent = S.preview ? 'Test egg' : S.isNew ? 'New' : '+' + crumbTxt(S.gotCrumbs || 0); rn.hidden = S.view; syncLv();
   $('#closeBtn').hidden = false; $('#revealBar').hidden = true; setHint(''); setGlow(1); setSteps(); syncAct(); AU.pop(); AU.reveal(ri); setTimeout(() => AU.ding(), 140); buzz([30, 40, 60]); setTimeout(() => $('#closeBtn').focus({ preventScroll: true }), 60);
 }
-function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = !(S.view && FOUND[c.id]); if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
+function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = $('#dressBtn').hidden = !(S.view && FOUND[c.id]); if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
 function dropModels() { [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null; }
 function redress() {                                  // the character on show got a new level: same place, new outfit and card
   if (S.st !== 'reveal') return; dropModels(); charRoot = buildChar(S.ch); charRoot.position.y = PED_TOP + 0.02; scene.add(charRoot); cardG = buildCard(boost(S.ch)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG); syncLv();
@@ -935,7 +947,7 @@ function closeReveal() {
 let ROOM = null, bubT = 0, bubId = null, guestIds = [];
 const cafeOn = () => document.body.dataset.tab === 'cafe' && S.st !== 'reveal';
 function roomSync() {                                 // who works, and up to three others who drop by
-  if (!ROOM) { ROOM = SUP.makeCafe({ T, part, G, buildChar, INKC, RM, font: FD, look: c => tier(c.id) }); ROOM.fit(cam.aspect); }
+  if (!ROOM) { ROOM = SUP.makeCafe({ T, part, G, buildChar, INKC, RM, font: FD, look: c => lookOf(c.id) }); ROOM.fit(cam.aspect); }
   const free = CHARS.filter(c => FOUND[c.id] && !C.jobs.includes(c.id)).map(c => c.id); guestIds = guestIds.filter(id => free.includes(id));
   const v = guestHere(), room = v ? 2 : 3; guestIds.length = Math.min(guestIds.length, room);
   while (guestIds.length < Math.min(room, free.length)) { const id = free[randInt(free.length)]; if (!guestIds.includes(id)) guestIds.push(id); }
@@ -986,10 +998,10 @@ function pickWorker(i) {
 }
 
 /* ---------- the weekly guest: one riddle a week, and a decoration for the right answer. A guest who was missed comes back another week ---------- */
-const GUESTS = SUP.guests, fits = (v, ids) => (v.pals ? PALS.some(p => p.ids.every(id => ids.includes(id))) : ids.every(id => v.ok.includes(id))), weekLeft = () => { const d = new Date(nowMs()); return 7 - (d.getDay() + 6) % 7; };
+const GUESTS = SUP.guests, okFor = (v, id) => v.ok.includes(id) || hasTag(id, v.wear), fits = (v, ids) => (v.pals ? PALS.some(p => p.ids.every(id => ids.includes(id))) : ids.every(id => okFor(v, id))), weekLeft = () => { const d = new Date(nowMs()); return 7 - (d.getDay() + 6) % 7; };
 function guestNow() {                                 // this week's guest, chosen once a week: one the player can already answer, or nearly
   const wk = weekKey(); if (X.vId && wk <= X.vSeen) return GUESTS.find(v => v.id === X.vId);
-  const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : v.ok.filter(id => FOUND[id]).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
+  const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : CHARS.filter(c => FOUND[c.id] && okFor(v, c.id)).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
   const v = L.find(q => have(q) >= q.need - 1) || L.slice().sort((a, b) => have(b) - have(a))[0]; X.vId = v.id; X.vSeen = wk; return v;       // saved together with the next thing the player does
 }
 const guestDone = () => X.vDone >= weekKey(), guestHere = () => (guideOn() || Object.keys(FOUND).length < 3 || guestDone() ? null : guestNow());
@@ -1011,7 +1023,7 @@ function askGuest() {
   onDlg('#dClose', () => dlg.close()); draw(); dlg.scrollTop = 0;
   onDlg('#vGo', () => {
     if (pick.length < v.need) return; if (fits(v, pick)) { guestHappy(v, pick); return; }
-    AU.bad(); buzz(20); const good = v.pals ? [] : pick.filter(id => v.ok.includes(id)), names = pick.map(id => CH[id].name);
+    AU.bad(); buzz(20); const good = v.pals ? [] : pick.filter(id => okFor(v, id)), names = pick.map(id => CH[id].name);
     say(v.pals ? names.join(' and ') + ' are lovely, but not best friends.' : good.length ? CH[good[0]].name + ' is just right! But ' + CH[pick.find(id => !good.includes(id))].name + ' is not what I am looking for.' : 'Hmm, neither ' + names.join(' nor ') + '.', v.ask + ' I am here ' + (weekLeft() === 1 ? 'until tonight.' : 'for ' + weekLeft() + ' more days.'), 'no'); pick = good; draw(); dlg.scrollTop = 0;
   });
 }
@@ -1083,7 +1095,7 @@ function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('o
 function setTab(name) {
   document.body.dataset.tab = name; document.querySelectorAll('.view').forEach(v => { v.hidden = v.dataset.view !== name; });
   document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (name === 'album') renderFound(); window.scrollTo(0, 0); stageMode(); fit(); if (name === 'cafe') { renderCafe(true); renderGuest(false); }
+  if (name === 'album') renderFound(); if (name === 'shop') renderShop(); window.scrollTo(0, 0); stageMode(); fit(); if (name === 'cafe') { renderCafe(true); renderGuest(false); }
 }
 function renderPurse() { $('#purseK').innerHTML = COIN + num(W.kaudi) + '<span class="sr"> Kaudi</span>'; $('#purseG').innerHTML = GEM + num(W.gems) + '<span class="sr"> Gems</span>'; }
 function afterChange() {                              // eggs or money changed: redraw everything that shows them
@@ -1251,7 +1263,12 @@ function showOdds() {                                 // every random thing in t
     + '<h4>Finding a chest after a win</h4><dl class="odds">' + row('Each paid win', pct(CFG.play.chest * 100)) + '</dl>' + chest(CFG.chest, 'Inside a chest'));
   onDlg('#dClose', () => dlg.close()).focus(); dlg.scrollTop = 0;
 }
+let shopSeg = 'eggs';
+const freeNow = p => !!p.free && Object.keys(FOUND).length >= 3, costOf = p => (freeNow(p) ? 0 : p.kaudi);
 function renderShop() {
+  const gift = PIECES.some(p => freeNow(p) && !X.own.includes(p.id)); $('#shopDot').hidden = !gift || guideOn(); $('#segDot').hidden = !gift;
+  document.querySelectorAll('#shopSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === shopSeg)); $('#eggShop').hidden = shopSeg !== 'eggs'; $('#rackShop').hidden = shopSeg !== 'clothes';
+  if (shopSeg === 'clothes' && document.body.dataset.tab === 'shop') $('#rack').innerHTML = SLOTS.map(s => '<h4>' + s.name + '</h4><div class="rack">' + PIECES.filter(p => p.slot === s.id).map(p => pieceTile(p, X.own.includes(p.id) ? 'Yours' : '')).join('') + '</div>').join('');
   RAR.forEach(r => { const b = $('[data-buy="' + r.id + '"]'), p = priceOf(r.id); $('[data-own="' + r.id + '"]').textContent = (r.id === 'special' ? 'Takku or Ary inside. ' : '') + (INV[r.id] ? 'You have ' + INV[r.id] : 'You have none'); if (armed && armed.b === b) return; b.innerHTML = priceTag(p); b.disabled = !canPay(p); });
 }
 function buyEgg(r, b) {
@@ -1259,14 +1276,62 @@ function buyEgg(r, b) {
   pay(p); INV[r] = (INV[r] || 0) + 1; saveProgress(); afterChange(); AU.unlock(); AU.ding(); buzz(20); toast(RAR[RI[r]].name + ' egg added to your eggs');
 }
 
+/* ---------- the dressing room: try anything on, wear what you own, buy the rest ---------- */
+const pieceTile = (p, mark, on) => '<button class="alb piece" type="button" data-p="' + p.id + '"' + (on === undefined ? '' : ' aria-pressed="' + on + '"') + '><img alt="" src="' + pieceShot(p) + '"><span>' + p.name + '</span><small>' + (mark || (costOf(p) ? money(costOf(p)) : 'Free')) + '</small></button>';
+let FITTING = null, lastDressed = '';                 // FITTING: the turning model in the open dressing room
+function wearNow(id, slot, piece) {                   // piece: '' takes it off
+  adoptPending(false); if (!FOUND[id] || (piece && !X.own.includes(piece))) return; const w = Object.assign({}, wornBy(id)); if (piece) w[slot] = piece; else delete w[slot];
+  const all = Object.assign({}, X.wear); if (Object.keys(w).length) all[id] = w; else delete all[id]; X.wear = all; saveProgress();
+}
+function buyPiece(p) {                                // true when it is theirs now
+  adoptPending(false); const n = costOf(p); if (X.own.includes(p.id)) return true; if (W.kaudi < n) return false; W.kaudi -= n; X.own = X.own.concat(p.id); saveProgress(); return true;
+}
+function openRoom(id, piece) {
+  const L = CHARS.filter(c => FOUND[c.id]); if (!L.length || stopGame) return; let at = Math.max(0, L.findIndex(c => c.id === (id || lastDressed))), trial = piece && !X.own.includes(piece) ? PIECE[piece] : null, slot = piece ? PIECE[piece].slot : 'hat', sure = 0, sureT = 0, held = null;
+  openDlg('Dressing room', '<div class="panel-head"><h3>Dressing room</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="dr-stage"><canvas id="drPic" width="480" height="480" role="img"></canvas><button class="btn dr-nav" type="button" id="drPrev" aria-label="Previous character">‹</button><b id="drName" role="status"></b><button class="btn dr-nav" type="button" id="drNext" aria-label="Next character">›</button></div><div class="seg" id="drSlots" role="group" aria-label="Places to wear something">'
+    + SLOTS.map(s => '<button type="button" data-s="' + s.id + '">' + s.name + '</button>').join('') + '</div><div class="rack" id="drRack"></div><div class="dr-foot"><p class="sub" id="drSay" role="status"></p><button class="btn primary" type="button" id="drBuy"></button></div>');
+  const cv = $('#drPic'), scn = new T.Scene(), cm = new T.PerspectiveCamera(26, 1, 0.1, 20), sun = new T.DirectionalLight(0xffffff, 0.62); sun.position.set(3, 6, 5); scn.add(new T.AmbientLight(0xffffff, 0.5), sun); cm.position.set(0, 1.35, 6.3); cm.lookAt(0, 1.02, 0);
+  FITTING = { cv, x: cv.getContext('2d'), scn, cm, m: null, yaw: 0.3, spin: RM ? 0 : 0.7, pop: 1 };
+  const model = pop => { const F = FITTING, c = L[at], w = Object.assign({}, wornBy(c.id)); if (trial) w[trial.slot] = trial.id; if (F.m) scn.remove(F.m); F.m = buildChar(c, false, w); scn.add(F.m); F.pop = pop && !RM ? 0 : 1; F.shown = null; };
+  const calm = () => { sure = 0; clearTimeout(sureT); };
+  const draw = () => {
+    const c = L[at], w = wornBy(c.id), mine = p => X.own.includes(p.id); lastDressed = c.id; $('#drName').textContent = c.name; cv.setAttribute('aria-label', c.name + ' trying on clothes'); $('#drPrev').hidden = $('#drNext').hidden = L.length < 2;
+    dlgB.querySelectorAll('[data-s]').forEach(b => b.setAttribute('aria-pressed', b.dataset.s === slot)); const now = trial && trial.slot === slot ? trial.id : w[slot] || '';
+    $('#drRack').innerHTML = '<button class="alb piece" type="button" data-p="" aria-pressed="' + !now + '"><span class="q" aria-hidden="true">' + (slot === 'hat' && lvOf(c.id) >= 10 ? '♛' : '✕') + '</span><span>Own look</span><small>' + (w[slot] ? 'Take off' : 'Now') + '</small></button>' + PIECES.filter(p => p.slot === slot).map(p => pieceTile(p, w[slot] === p.id ? 'Wearing' : mine(p) ? 'Yours' : '', now === p.id)).join('');
+    const b = $('#drBuy'), n = trial ? costOf(trial) : 0, short = n - W.kaudi; b.hidden = !trial; $('#drSay').textContent = !trial ? 'Tap a piece to try it on. Everything you buy fits everyone, even at the same time.' : short > 0 ? 'You need ' + num(short) + ' more Kaudi for the ' + trial.name + '.' : 'Only trying on. ' + trial.name + ' is not yours yet.';
+    if (trial) { b.disabled = short > 0; b.innerHTML = sure ? 'Tap again to buy' : n ? 'Buy&nbsp;' + money(n) : 'Take it, it is free'; }
+  };
+  const go = d => { at = (at + d + L.length) % L.length; calm(); AU.tick(); model(true); draw(); };
+  onDlg('#dClose', () => dlg.close()); onDlg('#drPrev', () => go(-1)); onDlg('#drNext', () => go(1));
+  onDlg('#drSlots', e => { const b = e.target.closest('[data-s]'); if (!b) return; slot = b.dataset.s; calm(); if (trial) { trial = null; model(); } AU.tick(); draw(); });
+  onDlg('#drRack', e => { const b = e.target.closest('[data-p]'); if (!b) return; const p = PIECE[b.dataset.p]; calm(); if (p && !X.own.includes(p.id)) { trial = p; AU.flip(); } else { trial = null; wearNow(L[at].id, slot, p ? p.id : ''); AU.pop(); buzz(12); } model(true); draw(); const f = dlgB.querySelector('#drRack [data-p="' + (p ? p.id : '') + '"]'); if (f) f.focus({ preventScroll: true }); });
+  onDlg('#drBuy', () => {
+    if (!trial) return; if (costOf(trial) > CFG.eggPrice.rare && !sure) { sure = 1; sureT = setTimeout(() => { sure = 0; if (FITTING && FITTING.cv === cv) draw(); }, 3500); draw(); return; }
+    const p = trial; calm(); if (!buyPiece(p)) { draw(); return; } trial = null; wearNow(L[at].id, p.slot, p.id); renderPurse(); AU.reveal(3); buzz([20, 30, 40]); model(true); FITTING.whirl = RM ? 0 : 1; draw(); $('#drSay').textContent = 'New: ' + p.name + '! ' + L[at].name + ' loves it.'; $('#dClose').focus({ preventScroll: true });
+  });
+  cv.addEventListener('pointerdown', e => { held = e.clientX; FITTING.held = true; try { cv.setPointerCapture(e.pointerId); } catch (_) {} }); cv.addEventListener('pointermove', e => { if (held === null || !FITTING) return; FITTING.yaw += (e.clientX - held) * 0.012; held = e.clientX; }); ['pointerup', 'pointercancel'].forEach(k => cv.addEventListener(k, () => { held = null; if (FITTING) FITTING.held = false; }));
+  dlgDone = () => { calm(); FITTING = null; redress(); renderFound(); renderCafe(true); renderShop(); }; model(); draw(); dlg.scrollTop = 0;
+}
+function stepRoom(dt) {                               // the café or egg behind the dialog rests meanwhile, so phones only draw one scene
+  const F = FITTING; if (!F.held) F.yaw += dt * F.spin * (1 + (F.whirl || 0) * 9); F.whirl = Math.max(0, (F.whirl || 0) - dt * 1.4); F.pop = Math.min(1, F.pop + dt * 3.2);
+  const k = F.pop < 1 ? 0.86 + 0.14 * backOut(F.pop) : 1, sig = F.yaw + '|' + k; if (sig === F.shown) return; F.shown = sig; F.m.rotation.y = F.yaw; F.m.scale.setScalar(k); if (F.m.userData.orbit) F.m.userData.orbit.rotation.y = S.t * 0.9 * (RM ? 0 : 1);
+  if (!shotR) snap(CHARS[0], 192, true); if (shotR.domElement.width !== 480) shotR.setSize(480, 480, false); shotR.render(F.scn, F.cm); F.x.clearRect(0, 0, 480, 480); F.x.drawImage(shotR.domElement, 0, 0);
+}
+
 /* ---------- album: small pictures are taken from the 3D models the first time they are needed ---------- */
 const SHOTS = {}; let shotR = null;
-function shot(c, plain) { const k = c.id + (plain ? 0 : tier(c.id)); return SHOTS[k] || (SHOTS[k] = snap(c, 192, plain).toDataURL('image/png')); }      // plain: without the outfit, for a visitor's card
+function shot(c, plain) { const k = c.id + (plain ? 0 : lookOf(c.id)); return SHOTS[k] || (SHOTS[k] = snap(c, 192, plain).toDataURL('image/png')); }      // plain: without the outfit, for a visitor's card
 function snap(c, px, plain) {
   if (!shotR) shotR = new T.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
   shotR.setSize(px, px, false);
-  const s = new T.Scene(), cm = new T.PerspectiveCamera(26, 1, 0.1, 20), m = buildChar(c, plain), orb = m.userData.orbit, hold = orb && orb.parent; s.add(new T.AmbientLight(0xffffff, 0.5)); const l = new T.DirectionalLight(0xffffff, 0.62); l.position.set(3, 6, 5); s.add(l);
-  m.rotation.y = 0.25; s.add(m); if (orb) hold.remove(orb); const bx = new T.Box3().setFromObject(m); if (orb) hold.add(orb); const sz = bx.getSize(new T.Vector3()), ct = bx.getCenter(new T.Vector3()); cm.position.set(0, ct.y + 0.25, Math.max(sz.x, sz.y) * 2.5 + 0.4); cm.lookAt(0, ct.y, 0); shotR.render(s, cm);
+  return snapIt(buildChar(c, plain), px, 0.25);
+}
+function pieceShot(p) {                               // one piece of clothing by itself
+  if (SHOTS[p.id]) return SHOTS[p.id]; const g = new T.Group(); WEAR.put(g, { kind: 'Human' }, p.slot, p.id); if (!shotR) snap(CHARS[0], 192, true); shotR.setSize(192, 192, false); return SHOTS[p.id] = snapIt(g, 192, p.slot === 'back' ? (p.id === 'pack' ? 0.5 : Math.PI + 0.4) : 0.3, true).toDataURL('image/png');
+}
+function snapIt(m, px, yaw, mid) {                    // mid: put it in the middle, a character stands on its own spot
+  const s = new T.Scene(), cm = new T.PerspectiveCamera(26, 1, 0.1, 20), orb = m.userData.orbit, hold = orb && orb.parent; s.add(new T.AmbientLight(0xffffff, 0.5)); const l = new T.DirectionalLight(0xffffff, 0.62); l.position.set(3, 6, 5); s.add(l);
+  m.rotation.y = yaw; s.add(m); if (orb) hold.remove(orb); const bx = new T.Box3().setFromObject(m); if (orb) hold.add(orb); const sz = bx.getSize(new T.Vector3()), ct = bx.getCenter(new T.Vector3()); const cx = mid ? ct.x : 0, cz = mid ? ct.z : 0; cm.position.set(cx, ct.y + 0.25, cz + Math.max(sz.x, sz.y) * 2.5 + 0.4); cm.lookAt(cx, ct.y, cz); shotR.render(s, cm);
   return shotR.domElement;
 }
 /* a picture of the character to send to friends */
@@ -1330,7 +1395,10 @@ $('#jobs').addEventListener('click', e => { const b = e.target.closest('[data-jo
 $('#giftBtn').addEventListener('click', takeGift);
 $('#oddsBtn').addEventListener('click', showOdds);
 $('#lvBtn').addEventListener('click', () => { if (S.st === 'reveal' && S.view) { AU.unlock(); askLevel(S.ch.id); } });
+$('#dressBtn').addEventListener('click', () => { if (S.st === 'reveal' && S.view) { AU.unlock(); openRoom(S.ch.id); } });
 $('#shareBtn').addEventListener('click', shareChar);
+$('#shopSeg').addEventListener('click', e => { const b = e.target.closest('[data-seg]'); if (!b) return; shopSeg = b.dataset.seg; AU.tick(); renderShop(); });
+$('#rack').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; AU.unlock(); if (!Object.keys(FOUND).length) { toast('Open an egg first, then you have someone to dress'); return; } openRoom(null, b.dataset.p); });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 $('#games').addEventListener('click', e => { const b = e.target.closest('.game'); if (b && !b.disabled) startGame(b.dataset.g); });
 $('#duelBtn').addEventListener('click', pickTeam);
@@ -1404,7 +1472,7 @@ function tick(now) {
   }
   if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'chomp') stepChomp(dt); else if (k === 'burst') stepBurst(dt); }
   if (S.st === 'reveal') stepReveal(dt);
-  stepParts(dt); stageMode(); if (stageEl.clientWidth) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }
+  stepParts(dt); stageMode(); if (FITTING) stepRoom(dt); else if (stageEl.clientWidth) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }
   if (first && STORE.booted) { first = false; $('#loading').hidden = true; }
   requestAnimationFrame(tick);
 }
@@ -1416,5 +1484,5 @@ buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderSh
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
 bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); });
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
