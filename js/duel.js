@@ -37,35 +37,51 @@ const face = v => '<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#3A1C12" 
 let lastV = -1;
 
 /* ---------- screen ---------- */
-/* o: rules, team, foe, smart, level (what kind of visitor), calm (less movement), rand, AU, buzz, look(card, is it the visitor's) -> { name, pic, bg, stars, dark, tag }, end(won) is called once, the moment the last card is tapped, so leaving during the fight loses nothing. It returns what the last button does */
+/* o: rules, team, foe, smart, level (what kind of visitor), calm (less movement), rand, AU, buzz, look(card, is it the visitor's) -> { name, pic, bg, stars, dark, tag }, net: a duel against a real player, see online.js. end(won) is called once, the moment the last card is tapped, so leaving during the fight loses nothing. It returns what the last button does */
 function run(host, o) {
   const R = o.rules, ids = new Set(), after = (ms, fn) => { const id = setTimeout(() => { ids.delete(id); fn(); }, ms); ids.add(id); };
-  let v = o.rand(VISITORS.length); if (v === lastV) v = (v + 1) % VISITORS.length; lastV = v; const V = VISITORS[v];
-  const order = R.order(), res = []; let his = o.foe.slice(), mine = o.team.slice(), his1 = null, busy = false;
+  const N = o.net; let v = o.rand(VISITORS.length); if (v === lastV) v = (v + 1) % VISITORS.length; lastV = v; const V = N ? [N.name, 'Player #' + N.pid].concat(VISITORS[[...N.pid].reduce((a, c) => a + c.charCodeAt(0), 0) % VISITORS.length].slice(2)) : VISITORS[v];      // a real player always gets the same face
+  const order = N ? N.view.order : R.order(), res = []; let his = o.foe.slice(), mine = o.team.slice(), his1 = null, busy = false;
   const won = () => res.filter(x => x).length, lost = () => res.length - won(); let myCheer = true, hisCheer = true, cheerOn = false;
-  host.innerHTML = '<div class="du-who">' + face(V) + '<p><b>' + V[0] + ' <i class="du-lv">' + o.level + '</i></b><span>' + V[1] + '</span></p><em class="du-has"></em></div><div class="du-row" id="duHis"></div><div class="du-mid"><ol class="du-rounds"></ol><p class="du-say" role="status" aria-live="polite"></p><button class="du-cheer" type="button" id="duCheer" aria-pressed="false"></button></div><div class="du-row" id="duMine" role="group" aria-label="Your cards"></div><div class="du-fight" hidden></div>';
+  host.innerHTML = '<div class="du-who">' + face(V) + '<p><b>' + SUP.esc(V[0]) + ' <i class="du-lv">' + o.level + '</i></b><span>' + V[1] + '</span></p><em class="du-has"></em></div><div class="du-row" id="duHis"></div><div class="du-mid"><ol class="du-rounds"></ol><p class="du-say" role="status" aria-live="polite"></p><button class="du-cheer" type="button" id="duCheer" aria-pressed="false"></button></div><div class="du-row" id="duMine" role="group" aria-label="Your cards"></div><div class="du-fight" hidden></div>';
   const $ = s => host.querySelector(s), say = $('.du-say'), ch = $('#duCheer'), F = $('.du-fight');
   const inner = (c, foe) => { const l = o.look(c, foe); return '<i class="du-star">' + l.stars + '★</i>' + l.tag + '<img alt="" class="' + (l.dark ? 'dark' : '') + '" src="' + l.pic + '"><b>' + l.name + '</b><dl>' + [['hp', 'HP']].concat(Object.entries(STATS)).map(([k, n]) => '<div data-s="' + k + '"><dt>' + n + '</dt><dd>' + c[k] + '</dd></div>').join('') + '</dl>'; };
   const label = c => { const l = o.look(c); return l.name + ', ' + l.stars + ' stars, HP ' + c.hp + ', ' + KEYS.map(k => STATS[k] + ' ' + c[k]).join(', '); };
   const build = (row, team, tag) => { const m = new Map(); team.forEach((c, i) => { const e = document.createElement(tag); e.className = 'du-card deal'; e.style.setProperty('--i', i + (tag === 'div' ? 0 : 3)); e.style.background = o.look(c).bg; e.innerHTML = inner(c, tag === 'div'); if (tag === 'button') { e.type = 'button'; e.setAttribute('aria-label', label(c)); e.addEventListener('click', () => play(c)); } row.appendChild(e); m.set(c, e); }); return m; };
   const H = build($('#duHis'), o.foe, 'div'), M = build($('#duMine'), o.team, 'button');
-  function rounds(live) { $('.du-rounds').innerHTML = order.map((k, i) => '<li class="' + (i < res.length ? (res[i] ? 'won' : 'lost') : live && i === res.length ? 'now' : '') + '"><b>' + STATS[k] + '</b><span>' + (i < res.length ? (res[i] ? 'You' : 'Visitor') : 'Round ' + (i + 1)) + '</span></li>').join(''); }
+  function rounds(live) { $('.du-rounds').innerHTML = order.map((k, i) => '<li class="' + (i < res.length ? (res[i] ? 'won' : 'lost') : live && i === res.length ? 'now' : '') + '"><b>' + STATS[k] + '</b><span>' + (i < res.length ? (res[i] ? 'You' : N ? 'Them' : 'Visitor') : 'Round ' + (i + 1)) + '</span></li>').join(''); }
+  const has = () => { $('.du-has').textContent = N && !N.view.chosen && N.view.ready ? 'Ready!' : hisCheer ? 'Has a cheer' : 'Cheer used'; };
   function drawCheer() {
-    const k = order[res.length]; ch.disabled = !myCheer; ch.setAttribute('aria-pressed', cheerOn); ch.innerHTML = !myCheer ? 'Cheer used' : cheerOn ? '<b>Cheering!</b> Now tap a card' : '<b>Cheer</b> + a tenth of HP, once'; $('.du-has').textContent = hisCheer ? 'Has a cheer' : 'Cheer used';
+    const k = order[res.length]; ch.disabled = !myCheer; ch.setAttribute('aria-pressed', cheerOn); ch.innerHTML = !myCheer ? 'Cheer used' : cheerOn ? '<b>Cheering!</b> Now tap a card' : '<b>Cheer</b> + a tenth of HP, once'; has();
     M.forEach((e, c) => { KEYS.forEach(s => { e.querySelector('[data-s="' + s + '"] dd').innerHTML = cheerOn && s === k && mine.includes(c) ? '<u>' + R.power(c, s, true) + '</u>' : c[s]; }); });
   }
   ch.addEventListener('click', () => { if (busy || !myCheer) return; cheerOn = !cheerOn; o.AU.tick(); drawCheer(); });
+  /* against a real player: the server says when both have chosen */
+  let ended = false, clock = 0, dueAt = 0; const due = () => { dueAt = performance.now() + (N.view.secs || 0) * 1000; };
+  function follow() {                                                    // true when there is something to show instead of the next choice
+    const V2 = N.view, r = V2.rounds[res.length]; if (ended) return true; if (r) { busy = true; fight(o.team[r.mine], o.foe[r.foe], r.myCheer, r.foeCheer, r.win, r.coin); return true; }
+    if (V2.over) { ended = true; o.end(V2.won, V2.left)(); return true; } return false;
+  }
+  if (N) {
+    clock = setInterval(() => { const e = $('.du-rounds .now span'); if (e && F.hidden) e.textContent = N.view.chosen || busy ? 'Chosen' : Math.max(0, Math.ceil((dueAt - performance.now()) / 1000)) + ' s'; }, 250); due();
+    N.onView = () => { if (F.hidden && !follow()) { due(); has(); } }; N.onLost = () => { if (!ended) { ended = true; o.lost(); } };
+  }
   function start() {                                                     // the visitor has made up their mind before the player can choose
-    const n = res.length, k = order[n]; his1 = R.choose(his, mine, order.slice(n), 2 - lost(), 2 - won(), o.smart, hisCheer, myCheer); busy = false; cheerOn = false; F.hidden = true; F.innerHTML = ''; rounds(true);
+    if (N) { F.hidden = true; F.innerHTML = ''; if (follow()) return; due(); }
+    const n = res.length, k = order[n]; his1 = N ? null : R.choose(his, mine, order.slice(n), 2 - lost(), 2 - won(), o.smart, hisCheer, myCheer); busy = false; cheerOn = false; F.hidden = true; F.innerHTML = ''; rounds(true);
     H.forEach((e, c) => e.classList.toggle('used', !his.includes(c))); M.forEach((e, c) => { e.classList.toggle('used', !mine.includes(c)); e.disabled = !mine.includes(c); });
     [H, M].forEach(m => m.forEach(e => e.querySelectorAll('[data-s]').forEach(x => x.classList.toggle('on', x.dataset.s === k)))); drawCheer();
     say.innerHTML = '<b>' + STATS[k] + ' round</b>' + (n === 2 ? 'Your last card. ' + (myCheer ? 'Give it your cheer!' : 'Tap it!') : 'Tap a card. The higher ' + STATS[k] + ' wins.'); if (n) M.get(mine[0]).focus({ preventScroll: true });
   }
   /* the fight: both cards fly in, the visitor's one turns over, the numbers count up, then they crash into each other */
   function play(c) {
-    if (busy || !mine.includes(c)) return; busy = true; const k = order[res.length], h = his1.c, cc = cheerOn, hh = his1.cheer, w = R.beats(c, h, k, cc, hh), a = R.power(c, k, cc), b = R.power(h, k, hh), top = w ? c : h, an = o.look(top).name, lc = o.look(c), lh = o.look(h, true), calm = o.calm;
+    if (busy || !mine.includes(c)) return; busy = true; if (!N) { fight(c, his1.c, cheerOn, his1.cheer, R.beats(c, his1.c, order[res.length], cheerOn, his1.cheer)); return; }
+    N.play(o.team.indexOf(c), cheerOn); o.AU.tick(); o.buzz(10); M.forEach((e, x) => { e.disabled = true; e.classList.toggle('up', x === c); }); ch.disabled = true; say.innerHTML = '<b>' + o.look(c).name + (cheerOn ? ' with a cheer' : '') + '</b>Waiting for ' + SUP.esc(N.name) + '.';
+  }
+  function fight(c, h, cc, hh, w, coin) {
+    M.forEach(e => e.classList.remove('up')); const k = order[res.length], a = R.power(c, k, cc), b = R.power(h, k, hh), top = w ? c : h, an = o.look(top).name, lc = o.look(c), lh = o.look(h, true), calm = o.calm;
     if (cc) myCheer = false; if (hh) hisCheer = false; mine = mine.filter(x => x !== c); his = his.filter(x => x !== h); res.push(w); M.forEach(e => { e.disabled = true; }); ch.disabled = true;
-    const over = won() === 2 || lost() === 2, fin = over ? o.end(won() === 2) : start, why = a === b ? (c.hp === h.hp ? 'A perfect tie goes to you.' : 'A tie! ' + an + ' has more HP.') : an + ' wins' + (o.look(top).dark ? '!' : ' with ' + top.move + '!');
+    const over = won() === 2 || lost() === 2, fin = over ? (ended = true, o.end(won() === 2, '')) : start, why = a === b ? (coin ? 'A perfect tie! The coin landed on ' + an + '.' : c.hp === h.hp ? 'A perfect tie goes to you.' : 'A tie! ' + an + ' has more HP.') : an + ' wins' + (o.look(top).dark ? '!' : ' with ' + top.move + '!');
     const f = (l, cls) => '<div class="du-f ' + cls + '"><div class="du-fc" style="background:' + l.bg + '"><img alt="" class="' + (l.dark ? 'dark' : '') + '" src="' + l.pic + '"><b>' + l.name + '</b></div><span class="du-n">0</span><em class="du-plus" hidden></em></div>';
     F.className = 'du-fight k-' + k; F.innerHTML = '<p class="du-ft">' + STATS[k] + '!</p><div class="du-ring">' + f(lc, 'mine') + f(lh, 'his down') + '<i class="du-boom"></i></div><p class="du-out" role="status" aria-live="polite"></p><button class="btn primary" type="button" id="duNext" hidden></button>'; F.hidden = false;
     const ring = F.querySelector('.du-ring'), fm = F.querySelector('.mine'), fh = F.querySelector('.his'), nm = fm.querySelector('.du-n'), nh = fh.querySelector('.du-n'), boom = F.querySelector('.du-boom'), an8 = (e, kf, ms, more) => { if (!calm && e.animate) e.animate(kf, Object.assign({ duration: ms, easing: 'cubic-bezier(.2,1.3,.4,1)', fill: 'backwards' }, more)); };
@@ -89,7 +105,8 @@ function run(host, o) {
     at(t + 390, () => { o.AU.hit(k); o.buzz([45, 20, 20]); boom.className = 'du-boom go'; an8(ring, [0, -9, 8, -6, 4, -2, 0].map((x, i) => ({ transform: 'translate(' + x + 'px,' + (i % 2 ? 4 : -3) + 'px)' })), 300, { easing: 'linear' }); });
     at(t + 660, finish);
   }
-  start(); return () => { ids.forEach(clearTimeout); ids.clear(); };
+  start(); return () => { clearInterval(clock); ids.forEach(clearTimeout); ids.clear(); };
 }
+SUP.esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 SUP.duel = { makeRules, run };
 })();

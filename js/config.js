@@ -20,6 +20,10 @@ window.SUP = {
     eggPrice: { common: 500, uncommon: 1000, rare: 2500, epic: 6000, legendary: 15000, mythic: 40000 },
     specialGems: 100,
 
+    // the player's own level. base and step: going from level n to n + 1 costs base + n * step XP. kaudi: paid for every new level. unlock: the level at which each part of the game opens
+    player: { max: 100, base: 20, step: 10, kaudi: 50, unlock: { duels: 3, online: 5, guest: 8, shop: 10, clothes: 25 },
+      xp: { egg: { common: 10, uncommon: 15, rare: 20, epic: 30, legendary: 50, mythic: 100, special: 200 }, fresh: 10, game: 10, duel: 20, online: 10, tried: 5, fun: 2, mission: 15, gift: 10, guest: 40 } },      // fresh: somebody new, online: on top for beating a real player, tried: for losing to one, fun: a win after the paid ones
+
     // the café. wage = Kaudi an hour for each worker
     wage: { common: 2, uncommon: 3, rare: 5, epic: 8, legendary: 12, mythic: 20, special: 30 },
     friendBonus: 0.2,          // best friends earn this much more while both are working (0.2 = 20%). The pairs are in characters.js
