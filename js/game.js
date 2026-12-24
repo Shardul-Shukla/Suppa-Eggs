@@ -479,7 +479,7 @@ function buildCard(c) {
 /* ---------- inventory, tray, album ---------- */
 const mkInv = () => ({ common: 0, uncommon: 0, rare: 0 });
 const W = { kaudi: 0, gems: 0 };
-const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', g: 0 });      // g: how far the guided start is, 9 when it is over
+const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', xp: 0, seen: 1, open: [], g: 0 });      // xp: the player's own level is worked out from it, seen: the last level that was celebrated, open: parts that stay open whatever the level, for players from before levels. g: how far the guided start is, 9 when it is over
 const JOBS = ['Stir the chocolate', 'Bake the buns', 'Serve the tables', 'Sweep the floor', 'Sing for guests'];
 const newC = () => ({ jobs: JOBS.map(() => null), at: 0, ms: 0, sum: 0 });
 const C = newC();                                 // the café. jobs: character ids, at: last time it was counted, ms: how much of the till time is used, sum: Kaudi earned times milliseconds
@@ -542,6 +542,37 @@ function warmNest(ms) {                               // a won game brings the n
   if (!P.nextAt) return false; P.nextAt -= ms; syncNest(); return true;
 }
 
+/* ---------- the player's own level: eggs, wins and missions give XP, and levels open new parts of the game ---------- */
+const PL = CFG.player, xpFor = n => (n - 1) * PL.base + PL.step * n * (n - 1) / 2, levelAt = xp => { let n = 1; while (n < PL.max && xp >= xpFor(n + 1)) n++; return n; }, myLevel = () => levelAt(X.xp);
+const PARTS = [['duels', 'Card duels', 'Duel the café visitors under Play.'], ['online', 'Duels with real players', 'Duel your friends and other players under Play.'], ['guest', 'Weekly guest', 'Somebody with a riddle visits your café every week.'], ['shop', 'Shop', 'Buy eggs with Kaudi and Gems.'], ['clothes', 'Clothes', 'Hats, glasses, wings and egg suits in the shop.']];
+const isOpen = id => X.open.includes(id) || myLevel() >= PL.unlock[id];
+function addXp(n) { const was = myLevel(); X.xp += n; W.kaudi += (myLevel() - was) * PL.kaudi; }          // saved by whoever calls it
+const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V8a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="10.500" rx="3" fill="currentColor"/></svg>';
+const xpBar = () => { const n = myLevel(), a = xpFor(n), b = xpFor(n + 1); return '<div class="bar" aria-hidden="true"><i style="width:' + (n >= PL.max ? 100 : Math.round((X.xp - a) / (b - a) * 100)) + '%"></i></div>'; };
+const lockCard = id => { const p = PARTS.find(q => q[0] === id), n = PL.unlock[id]; return '<div class="lockcard">' + LOCK + '<h4>' + p[1] + (p[1].endsWith('s') ? ' open' : ' opens') + ' at level ' + n + '</h4><p class="sub">' + p[2] + ' You are level ' + myLevel() + ', ' + num(xpFor(n) - X.xp) + ' XP to go. Open eggs, win games and finish missions to get there.</p>' + xpBar() + '</div>'; };
+let meSig = '';
+function renderMe() {
+  const n = myLevel(), a = xpFor(n), pct = n >= PL.max ? 100 : Math.round((X.xp - a) / (xpFor(n + 1) - a) * 100), sig = [n, pct, X.open.length].join(); if (sig === meSig) return; const other = meSig.split(',')[0] !== String(n); meSig = sig;
+  const b = $('#meBtn'); b.style.setProperty('--p', pct + '%'); b.innerHTML = '<span>' + n + '</span>'; b.setAttribute('aria-label', 'You are level ' + n + '. Open your player page'); $('[data-tab="shop"]').classList.toggle('locked', !isOpen('shop'));
+  if (other) { renderShop(); renderPlay(true); renderGuest(true); syncLv(); }
+}
+function levelUpShow() {                              // once the player is back at rest, never in the middle of an egg
+  const from = X.seen, n = myLevel(); X.seen = n; saveProgress(); const news = PARTS.filter(p => PL.unlock[p[0]] > from && PL.unlock[p[0]] <= n && !X.open.includes(p[0])), next = PARTS.find(p => PL.unlock[p[0]] > n && !X.open.includes(p[0]));
+  AU.reveal(news.length ? 3 : 2); buzz([20, 30, 40]); if (!news.length) { toast('Level ' + n + '! +' + (n - from) * PL.kaudi + ' Kaudi'); renderPurse(); return; }
+  openDlg('Level ' + n, '<div class="win"><div class="lvl-big pop"><span>' + n + '</span></div><h3>You are level ' + n + '!</h3>' + news.map(p => '<p class="lv-new"><b>New: ' + p[1] + '</b><br>' + p[2] + '</p>').join('') + '<ul><li>' + COIN + (n - from) * PL.kaudi + ' Kaudi</li></ul>' + (next ? '<p>Next at level ' + PL.unlock[next[0]] + ': ' + next[1] + '.</p>' : '') + '<div class="dlg-foot"><button class="btn primary" type="button" id="dGo">Show me</button><button class="btn" type="button" id="dClose">Later</button></div></div>');
+  renderPurse(); onDlg('#dClose', () => dlg.close()); onDlg('#dGo', () => { const id = news[news.length - 1][0]; dlg.close(); if (id === 'clothes') shopSeg = 'clothes'; setTab(id === 'guest' ? 'cafe' : id === 'shop' || id === 'clothes' ? 'shop' : 'play'); }).focus();
+}
+function openMe() {                                   // the player's own page
+  const n = myLevel(), m = NET.me(), max = n >= PL.max;
+  openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? '<p class="sub">ID #' + m.id + '. Wins against players: ' + num(m.wins) + '.</p>' : '')
+    + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + '</div></div>'
+    + '<ul class="road">' + PARTS.map(p => { const on = isOpen(p[0]); return '<li class="' + (on ? 'on' : '') + '"><i>' + (on ? '✓' : LOCK) + '</i><span><b>' + p[1] + '</b><small>' + p[2] + '</small></span><em>' + (on ? 'Open' : 'Level ' + PL.unlock[p[0]]) + '</em></li>'; }).join('') + '</ul>'
+    + (m ? '<div class="dlg-foot me-foot"><button class="btn" type="button" id="meCode">Secret code</button><button class="btn" type="button" id="meName">Change name</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
+      : '<p class="sub" id="meWhy">With an ID your game is also saved online, and you can duel other players.</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>'));
+  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#meCode', () => NET.showCode()); onDlg('#meName', NET.askRename); onDlg('#meDel', NET.askDelete);
+  const sure = fn => async () => { if (await NET.ready()) fn(); else if (dlgB.querySelector('#meWhy')) $('#meWhy').textContent = 'Online play cannot be reached right now. Please try again later. Your game is safe on this device.'; else toast('No connection right now'); }; onDlg('#meNew', sure(() => NET.askNew(false))); onDlg('#meOld', sure(() => NET.askOld())); dlg.scrollTop = 0;
+}
+
 /* ---------- the café: up to five characters earn Kaudi by the hour, also while the game is closed, until the till is full ---------- */
 const TILL_MS = CFG.tillHours * HOUR, CH = Object.fromEntries(CHARS.map(c => [c.id, c])), wageOf = id => (id ? CFG.wage[CH[id].r] : 0);
 const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), friendOf = id => { const p = palOf(id); return p ? p.ids[p.ids[0] === id ? 1 : 0] : null; }, cents = n => Math.round(n * 100) / 100;
@@ -602,10 +633,11 @@ function clockTick(ms) {                              // four times a second: le
   else if (S.st === 'foil' && S.peelT === 0 && !S.preview && li) loadEgg(S.rar, false, S.nest);      // an untouched egg waits once the daily limit is reached
   renderClock(false); renderPlay(false); renderToday(false); renderCafe(false); if (document.body.dataset.tab === 'cafe') renderGuest(false);
   if (cafeOn() && !guideOn() && !dlg.open) { const f = metFriends(); if (f) showFriends(f); }
+  renderMe(); if (X.seen < myLevel() && idleNow() && !guideOn() && !dlg.open && !stopGame) levelUpShow();
 }
 function commitEgg(r, c) {                            // the egg is used up the moment the character appears, so reloading cannot roll it again
   adoptPending(false);
-  const t = nowMs(), i = S.nest ? P.nest.indexOf(r) : -1; S.gotCrumbs = FOUND[c.id] ? CFG.crumbs[r] : 0; X.crumbs += S.gotCrumbs;
+  const t = nowMs(), i = S.nest ? P.nest.indexOf(r) : -1; S.gotCrumbs = FOUND[c.id] ? CFG.crumbs[r] : 0; X.crumbs += S.gotCrumbs; addXp(PL.xp.egg[r] + (FOUND[c.id] ? 0 : PL.xp.fresh));
   if (S.nest) { if (i >= 0) P.nest.splice(i, 1); syncNest(t); } else INV[r] = Math.max(0, (INV[r] || 0) - 1);
   FOUND[c.id] = (FOUND[c.id] || 0) + 1; P.opened = openedToday(t) + 1; P.day = dayKey(t);
   const tour = guideOn(), job = S.gotCrumbs ? [] : hire(c); S.news = mission('opens').concat(tour ? [] : job, checkPages()); if (tour && X.g % 2 === 0) X.g++; saveProgress(); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop();
@@ -639,6 +671,9 @@ function clean(d) {                                   // anything read back is c
     lv: Object.fromEntries(Object.keys(found).map(id => [id, toInt((e.lv || {})[id], 1, LV.max) || 1]).filter(p => p[1] > 1)),
     own: ids(e.own, PIECES.map(p => p.id)), wear: cleanWear(e.wear, ids(e.own, PIECES.map(p => p.id)), found),
     week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)) });
+  if (e && typeof e.xp === 'number') Object.assign(X0, { xp: toInt(e.xp, 0, 1e7) || 0, open: ids(e.open, Object.keys(PL.unlock)) });
+  else if (Object.keys(found).length) { CHARS.forEach(c => { if (found[c.id]) X0.xp += found[c.id] * PL.xp.egg[c.r] + PL.xp.fresh; }); X0.open = ['duels', 'guest', 'shop'].concat(X0.own.length ? 'clothes' : []); }       // a save from before levels: old eggs count, and nothing that was open closes
+  X0.seen = Math.min((e && toInt(e.seen, 1, PL.max)) || levelAt(X0.xp), levelAt(X0.xp));
   const g = e ? toInt(e.g, 0, 9) : null; X0.g = g !== null ? g : Object.keys(found).length ? 9 : 0;          // players from before the guided start never see it
   const k = d.c && typeof d.c === 'object' && Array.isArray(d.c.jobs) ? d.c : null, C0 = newC();
   if (k) { const seen = new Set(); C0.jobs = JOBS.map((_, i) => { const id = k.jobs[i]; if (typeof id !== 'string' || !found[id] || seen.has(id)) return null; seen.add(id); return id; }); C0.at = toInt(k.at, 0, 4e12) || 0; C0.ms = toInt(k.ms, 0, TILL_MS) || 0; C0.sum = Math.min(toInt(k.sum, 0, 1e13) || 0, C0.ms * maxWage()); }
@@ -650,12 +685,13 @@ let nestUnsaved = false;                              // a brand new nest is sav
 function applyState(d) { INV = Object.assign({ common: 0, uncommon: 0, rare: 0 }, d.inv); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(FOUND, d.found); Object.assign(P, d.p); nestUnsaved = d.freshNest || d.freshCafe; Object.assign(C, d.c); Object.assign(W, d.w); Object.assign(X, d.x); STORE.rev = d.rev; }
 function freshState() { INV = mkInv(); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(P, { day: '', opened: 0 }, newNest(true)); nestUnsaved = true; Object.assign(W, { kaudi: 0, gems: 0 }); Object.assign(X, newX()); Object.assign(C, newC(), { at: nowMs() }); }
 const docNow = () => ({ v: 1, rev: STORE.rev, uid: STORE.uid, inv: Object.assign({}, INV), w: Object.assign({}, W), x: Object.assign({}, X), c: Object.assign({}, C, { jobs: C.jobs.slice() }), found: Object.assign({}, FOUND), p: Object.assign({}, P, { nest: P.nest.slice() }), savedAt: Date.now() });
+function takeSave(d) { STORE.pending = null; applyState(d); STORE.dirty = false; lsSet(SAVE_KEY, JSON.stringify(docNow())); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // another ID's game comes to this device
 function readMirror() { const raw = lsGet(SAVE_KEY); if (!raw) return null; try { return clean(JSON.parse(raw)); } catch (_) { return null; } }
 function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
   el.textContent = STORE.cloud && STORE.canWrite
-    ? (!STORE.synced ? 'Waiting for your account to answer. Until it does, progress is kept in this browser.'
-      : STORE.failed ? "Couldn't reach your saved progress just now. A copy is kept in this browser and will sync when the connection is back." : 'Progress is saved to your account, so it follows you to other devices.')
+    ? (!STORE.synced ? 'Waiting for the online save to answer. Until then, progress is kept on this device.'
+      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Progress is saved online with your ID, so your secret code brings it back on any phone.')
     : STORE.lsOk ? 'Progress is saved on this device.' : 'This browser is blocking saving, so your progress will be lost when you close the page.';
 }
 function saveProgress() {                             // called when something really changed, never on load and never from a timer
@@ -701,6 +737,10 @@ function bootProgress(timeoutMs) {                    // resolves once the saved
       resolve(best && best === remote ? 'cloud' : best ? 'local' : 'new');
     };
     timer = setTimeout(() => finish(null, false), timeoutMs || 4000);
+    const acc = NET.me(); if (acc) {                     // with a player ID the server is asked, but never waited for long
+      STORE.uid = acc.id; STORE.ref = NET.ref; STORE.cloud = true; if (mirror) { clearTimeout(timer); timer = setTimeout(() => finish(null, false), 2500); }
+      NET.ref.look(snap => { if (!STORE.booted) finish(snap.exists ? clean(snap.data()) : null, true); else handleRemote(snap); }).catch(e => { if (e.code === 'auth') { STORE.cloud = false; STORE.ref = null; } finish(null, false); if (e.code !== 'auth') STORE.failed = true; }); return;
+    }
     const cl = window.claude; if (!cl || typeof cl.use !== 'function') return finish(null, false);
     (async () => {
       try {
@@ -716,7 +756,7 @@ function bootProgress(timeoutMs) {                    // resolves once the saved
     })();
   });
 }
-window.addEventListener('online', () => { if (STORE.failed && STORE.booted) { STORE.dirty = true; pump(); } });
+window.addEventListener('online', () => { if (!STORE.booted || !STORE.cloud) return; if (NET.me() && !STORE.synced) NET.ref.look(handleRemote).catch(() => {}); else if (STORE.failed) { STORE.dirty = true; pump(); } });
 window.addEventListener('storage', e => {             // another tab of this page saved a newer copy: take it when this one is idle
   if (e.key !== SAVE_KEY || !e.newValue || !STORE.booted) return;
   try { const d = clean(JSON.parse(e.newValue)); if (d && d.rev > STORE.rev && (!d.uid || !STORE.uid || d.uid === STORE.uid)) { STORE.pending = d; if (idleNow()) adoptPending(true); } } catch (_) {}
@@ -882,7 +922,7 @@ function reveal(view) {                         // view: a character from the al
   const rn = $('#rvNew'); rn.textContent = S.preview ? 'Test egg' : S.isNew ? 'New' : '+' + crumbTxt(S.gotCrumbs || 0); rn.hidden = S.view; syncLv();
   $('#closeBtn').hidden = false; $('#revealBar').hidden = true; setHint(''); setGlow(1); setSteps(); syncAct(); AU.pop(); AU.reveal(ri); setTimeout(() => AU.ding(), 140); buzz([30, 40, 60]); setTimeout(() => $('#closeBtn').focus({ preventScroll: true }), 60);
 }
-function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = $('#dressBtn').hidden = !(S.view && FOUND[c.id]); if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
+function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = !(S.view && c && FOUND[c.id]); $('#dressBtn').hidden = b.hidden || !isOpen('clothes'); if (!c) return; if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
 function dropModels() { [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null; }
 function redress() {                                  // the character on show got a new level: same place, new outfit and card
   if (S.st !== 'reveal') return; dropModels(); charRoot = buildChar(S.ch); charRoot.position.y = PED_TOP + 0.02; scene.add(charRoot); cardG = buildCard(boost(S.ch)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG); syncLv();
@@ -1004,10 +1044,10 @@ function guestNow() {                                 // this week's guest, chos
   const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : CHARS.filter(c => FOUND[c.id] && okFor(v, c.id)).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
   const v = L.find(q => have(q) >= q.need - 1) || L.slice().sort((a, b) => have(b) - have(a))[0]; X.vId = v.id; X.vSeen = wk; return v;       // saved together with the next thing the player does
 }
-const guestDone = () => X.vDone >= weekKey(), guestHere = () => (guideOn() || Object.keys(FOUND).length < 3 || guestDone() ? null : guestNow());
+const guestDone = () => X.vDone >= weekKey(), guestHere = () => (guideOn() || !isOpen('guest') || Object.keys(FOUND).length < 3 || guestDone() ? null : guestNow());
 let guestSig = '';
 function renderGuest(force) {
-  const on = !guideOn() && Object.keys(FOUND).length >= 3, v = on ? guestNow() : null, done = guestDone(), days = weekLeft(), sig = [on, v && v.id, done, days, X.deco.length].join('|'); if (!force && sig === guestSig) return; const same = sig === guestSig; guestSig = sig;
+  const on = !guideOn() && isOpen('guest') && Object.keys(FOUND).length >= 3, v = on ? guestNow() : null, done = guestDone(), days = weekLeft(), sig = [on, v && v.id, done, days, X.deco.length].join('|'); if (!force && sig === guestSig) return; const same = sig === guestSig; guestSig = sig;
   $('#guestPanel').hidden = !on; if (!on) return; const when = days === 1 ? 'tomorrow' : 'in ' + days + ' days';
   $('#guestPill').textContent = done ? 'Next ' + when : days === 1 ? 'Last day' : days + ' days left'; $('#guestPic').src = shot(v); $('#guestName').textContent = v.name;
   $('#guestText').textContent = done ? 'Went home happy. Somebody new comes by ' + when + '.' : v.story; $('#guestBtn').hidden = done; $('#guestBtn').textContent = 'Hear the riddle';
@@ -1028,7 +1068,7 @@ function askGuest() {
   });
 }
 function guestHappy(v, pick) {
-  adoptPending(false); if (guestDone()) { dlg.close(); return; } const fresh = !X.deco.includes(v.deco); X.vDone = weekKey(); X.vId = v.id; X.vSeen = weekKey(); if (fresh) X.deco = X.deco.concat(v.deco); else X.crumbs += CFG.guestCrumbs; saveProgress(); renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
+  adoptPending(false); if (guestDone()) { dlg.close(); return; } const fresh = !X.deco.includes(v.deco); X.vDone = weekKey(); X.vId = v.id; X.vSeen = weekKey(); addXp(PL.xp.guest); if (fresh) X.deco = X.deco.concat(v.deco); else X.crumbs += CFG.guestCrumbs; saveProgress(); renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
   dlgDone = () => { if (fresh) { setTab('cafe'); if (ROOM) ROOM.cheer(); AU.ding(); } };
   openDlg('Thank you', '<div class="win"><div class="du-team pals three">' + '<img alt="" src="' + shot(CH[pick[0]]) + '"><img alt="" src="' + shot(v) + '"><img alt="" src="' + shot(CH[pick[1]]) + '"></div><h3>' + v.name + ' is happy!</h3><p>' + (fresh ? v.thanks : 'You did it again! Your café already has everything I own, so take these.') + '</p><p class="lv-new"><b>' + (fresh ? 'New: ' + v.gives : '+' + crumbTxt(CFG.guestCrumbs)) + '</b></p><button class="btn primary" type="button" id="dClose">' + (fresh ? 'See it in the café' : 'Thank you') + '</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
@@ -1111,15 +1151,15 @@ function mission(what, game) {                        // counts an opened egg or
   if (X.mDay !== today()) Object.assign(X, { mDay: today(), opens: 0, wins: 0, duels: 0, kinds: [], done: [] });
   const news = [], wk = weekKey();
   if (today() > X.wLast) { if (X.week !== wk) { X.week = wk; X.wDays = 0; } X.wLast = today(); if (++X.wDays === CFG.weekDays) { W.gems += CFG.weekGems; news.push('Played ' + CFG.weekDays + ' days this week: +' + CFG.weekGems + ' Gems'); } }
-  X[what]++; if (game && !X.kinds.includes(game)) X.kinds.push(game);
-  CFG.missions.forEach(m => { if (!mDone(m.id) && mCount(m) >= m.goal) { X.done.push(m.id); W.kaudi += m.kaudi; news.push('Mission done: +' + m.kaudi + ' Kaudi'); } });
+  X[what]++; if (what !== 'opens') addXp(X[what] > (what === 'wins' ? CFG.play : CFG.duel).winsPerDay ? PL.xp.fun : what === 'wins' ? PL.xp.game : PL.xp.duel); if (game && !X.kinds.includes(game)) X.kinds.push(game);
+  CFG.missions.forEach(m => { if (!mDone(m.id) && mCount(m) >= m.goal) { X.done.push(m.id); W.kaudi += m.kaudi; addXp(PL.xp.mission); news.push('Mission done: +' + m.kaudi + ' Kaudi'); } });
   if (!mDone('all') && CFG.missions.every(m => mDone(m.id))) { X.done.push('all'); X.crumbs += CFG.missionBonusCrumbs; news.push('All missions done: +' + crumbTxt(CFG.missionBonusCrumbs)); }
   return news;
 }
 const giftPic = g => (g.egg ? eggSvg(g.egg) : g.gems ? GEM : COIN), giftTxt = g => (g.egg ? RAR[RI[g.egg]].name + ' egg' : g.gems ? g.gems + (g.gems === 1 ? ' Gem' : ' Gems') : g.kaudi + ' Kaudi');
 function takeGift() {
   adoptPending(false); if (!giftReady()) { renderToday(true); return; }
-  const g = CFG.gifts[X.gift % CFG.gifts.length]; X.gift++; X.giftDay = today();
+  const g = CFG.gifts[X.gift % CFG.gifts.length]; X.gift++; X.giftDay = today(); addXp(PL.xp.gift);
   if (g.egg) INV[g.egg] = (INV[g.egg] || 0) + 1; else if (g.gems) W.gems += g.gems; else W.kaudi += g.kaudi;
   saveProgress(); afterChange(); AU.unlock(); AU.pop(); AU.reveal(2); buzz([20, 30, 40]);
   openDlg('Daily gift', '<div class="win"><div class="giftpic">' + giftPic(g) + '</div><h3>' + giftTxt(g) + '</h3><p>Come back tomorrow for the next one. Missing a day never resets your gifts.</p><button class="btn primary" type="button" id="dClose">Nice</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
@@ -1188,11 +1228,11 @@ function finishGame(x, id, win) {
     openDlg('Game over', '<div class="win">' + eggSvg('common') + '<h3>Not this time</h3><p>Have another go, or try a different game.</p><div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Try again</button><button class="btn" type="button" id="dClose">' + (guideOn() ? 'Go on' : 'Close') + '</button></div></div>');
     onDlg('#dAgain', () => startGame(id)); onDlg('#dClose', () => dlg.close()); (dlgB.querySelector('#dAgain') || dlgB.querySelector('#dClose')).focus(); return;
   }
-  adoptPending(false); const paid = playCtx().left > 0, had = P.nest.length; if (paid) W.kaudi += x.cfg.kaudi;
+  adoptPending(false); const paid = playCtx().left > 0, had = P.nest.length, x0 = X.xp; if (paid) W.kaudi += x.cfg.kaudi;
   const cut = paid && warmNest(x.cfg.warmMinutes * MIN), born = P.nest.length > had, chest = paid && randInt(10000) < x.cfg.chest * 10000 ? rollChest() : null, news = mission('wins', id); saveProgress();
   afterChange(); AU.reveal(2); buzz([20, 30, 40]);
   const tour = guideOn(), ready = born && !lockInfo() && !tour, again = !ready && !tour;
-  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
+  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + '<li>+' + (X.xp - x0) + ' XP</li>' + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
     + (chest ? '<div class="win" id="dChest"><div class="wobble" style="width:96px">' + CHEST + '</div><button class="btn primary" type="button" id="dOpen">Open the chest you found</button></div>' : '')
     + '<div class="dlg-foot">' + (ready ? '<button class="btn primary" type="button" id="dEgg">Open your egg</button>' : again ? '<button class="btn primary" type="button" id="dAgain">Play again</button>' : '') + '<button class="btn' + (tour ? ' primary' : '') + '" type="button" id="dClose">' + (tour ? 'Go on' : 'Close') + '</button></div></div>');
   onDlg('#dOpen', () => { $('#dChest').innerHTML = '<div style="width:72px">' + chest.svg + '</div><b>' + chest.txt + '</b>'; AU.pop(); AU.reveal(3); buzz(40); });
@@ -1208,35 +1248,39 @@ const duelPal = team => PALS.find(p => X.friends.includes(p.id) && p.ids.every(i
 const duelLevel = () => Math.min(CFG.duel.smart.length - 1, CFG.duel.winsPerDay - duelsLeft()), LEVELS = ['Beginner', 'Regular', 'Champion'];
 let duelSig = '', duelRedraw = false;
 function renderDuel(force) {
-  const left = duelsLeft(), n = Object.keys(FOUND).length, sig = left + '|' + n; if (!force && sig === duelSig) return; duelSig = sig;
+  const left = duelsLeft(), n = Object.keys(FOUND).length, open = isOpen('duels'), sig = left + '|' + n; if (!force && sig === duelSig) return; duelSig = sig;
+  const nb = $('#netBtn'), on = isOpen('online'); nb.hidden = !open; nb.disabled = !on || n < 3; nb.innerHTML = on ? 'Duel a real player' : LOCK + 'Real players at level ' + PL.unlock.online; $('#duelBody').hidden = !open; $('#duelLock').hidden = open; $('#duelLock').innerHTML = open ? '' : lockCard('duels'); if (!open) { $('#duelPill').hidden = true; return; }
   const p = $('#duelPill'), b = $('#duelBtn'); p.hidden = !left; p.textContent = left + (left === 1 ? ' paid win left' : ' paid wins left'); b.disabled = n < 3; b.textContent = n < 3 ? 'Meet 3 characters first' : 'Pick your team';
   $('#duelWhy').textContent = (left ? 'A win pays ' + CFG.duel.kaudi + ' Kaudi. ' : 'You won all ' + CFG.duel.winsPerDay + ' paid duels today. Duel on for fun, they pay again after midnight. ') + 'Win 2 of 3 rounds against a café visitor. Each win brings a cleverer one: next is a ' + LEVELS[duelLevel()].toLowerCase() + '. You never lose anything.';
 }
-function pickTeam() {
+function pickTeam(net) {                              // net: for a duel against a real player
   if (stopGame) return; const L = myCards(), cap = CFG.duel.stars, sug = DU.best(L, bond); if (L.length < 3) return; AU.unlock();
   let T3 = X.team.map(id => L.find(c => c.id === id)).filter(Boolean); if (!DU.legal(T3)) T3 = sug || [];
   openDlg('Pick your team', '<div class="panel-head"><h3>Pick your team</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><p class="sub">Choose 3 cards with at most ' + cap + ' stars together. Each round compares Attack, Defense or Speed. Once per duel you can cheer: it adds a tenth of the card\'s HP. Best friends in one team get ' + Math.round(CFG.duel.friends * 100) + '% stronger.</p><p class="du-count" id="duCount" role="status"></p><div class="du-pick" id="duPick">'
     + L.map(c => '<button class="du-card" type="button" data-t="' + c.id + '" style="background:' + RAR[RI[c.r]].hex + '"><i class="du-star">' + CFG.duel.cost[c.r] + '★</i>' + lvTag(c.id) + '<img alt="" src="' + shot(c) + '"><b>' + c.name + '</b><dl>' + [['HP', c.hp], ['Attack', c.atk], ['Defense', c.def], ['Speed', c.spd]].map(([a, v]) => '<div><dt>' + a + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></button>').join('')
-    + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">Find a visitor</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
+    + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">' + (net ? 'Next' : 'Find a visitor') + '</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
   const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>' + (duelPal(T3) ? '<b class="pal">♥ ' + duelPal(T3).ids.map(id => CH[id].name).join(' and ') + ' +' + Math.round(CFG.duel.friends * 100) + '%</b>' : '');
     dlgB.querySelectorAll('[data-t]').forEach(b => { const on = T3.some(c => c.id === b.dataset.t); b.setAttribute('aria-pressed', on); }); $('#duGo').disabled = !DU.legal(T3); };
   $('#duPick').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; const c = L.find(x => x.id === b.dataset.t), at = T3.indexOf(c); if (at >= 0) T3 = T3.filter(x => x !== c); else if (T3.length < 3) T3 = T3.concat(c); else { $('#duCount').innerHTML = '<b class="over">You have 3 cards. Tap one of them to take it out first.</b>'; AU.bad(); return; } AU.tick(); draw(); });
-  onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; adoptPending(false); X.team = T3.map(c => c.id); saveProgress(); startDuel(T3); }); draw(); dlg.scrollTop = 0;
+  onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; adoptPending(false); X.team = T3.map(c => c.id); saveProgress(); if (net) NET.lobby(T3); else startDuel(T3); }); draw(); dlg.scrollTop = 0;
 }
-function startDuel(raw) {
-  const team = bond(raw);
+async function duelOnline() {                         // needs an ID and a connection first
+  AU.unlock(); const b = $('#netBtn'); b.disabled = true; const ok = await NET.ready(); renderDuel(true); if (dlg.open) return; if (!ok) { toast('Online duels cannot be reached right now'); return; } if (!NET.me()) { NET.askNew(false, () => { if (NET.me()) pickTeam(true); }); return; } pickTeam(true);
+}
+function startDuel(raw, net, left) {                  // net: the real player from online.js, left: tells the server when this player goes away
+  const full = c => Object.assign({}, CH[c.id], c), team = net ? net.view.me.map(full) : bond(raw);
   if (stopGame) return; AU.unlock(); openDlg('Card duel', '<div class="panel-head"><h3>Card duel</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="du" id="duHost"></div>'); onDlg('#dQuit', () => dlg.close()); dlg.scrollTop = 0;
-  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? '' : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="Best friends">♥</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
-  duelRedraw = false; const stop = SUP.duel.run($('#duHost'), { rules: DU, team, foe: DU.visitor(team), smart: CFG.duel.smart[duelLevel()], level: LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, end: win => endDuel(win, raw) });
-  stopGame = () => { stop(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
+  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? (net && c.lv > 1 ? '<i class="du-star lv">Lv ' + c.lv + '</i>' : '') : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="Best friends">♥</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
+  duelRedraw = false; const stop = SUP.duel.run($('#duHost'), { rules: DU, team, net, foe: net ? net.view.foe.map(full) : DU.visitor(team), smart: CFG.duel.smart[duelLevel()], level: net ? 'Level ' + net.lv : LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, lost: () => { endGame(); openDlg('Duel over', '<div class="win"><h3>The connection broke</h3><p>This duel could not go on. You lost nothing.</p><button class="btn primary" type="button" id="dClose">Close</button></div>'); onDlg('#dClose', () => dlg.close()).focus(); }, end: (win, gone) => endDuel(win, raw, net, gone) });
+  stopGame = () => { stop(); if (left) left(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
 }
-function endDuel(win, team) {                         // pays at once, then hands back what the last button opens
-  let paid = false, news = []; if (win) { adoptPending(false); paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); duelRedraw = true; }      // the coins on screen wait for the end of the fight, or they would give the winner away
+function endDuel(win, team, net, gone) {                         // pays at once, then hands back what the last button opens
+  let paid = false, news = []; const x0 = X.xp; if (net && !win && gone !== 'me') { adoptPending(false); addXp(PL.xp.tried); saveProgress(); duelRedraw = true; } if (win) { adoptPending(false); if (net) { addXp(PL.xp.online); NET.me().wins++; } paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); duelRedraw = true; } const got = X.xp - x0;      // the coins on screen wait for the end of the fight, or they would give the winner away
   return () => {
     endGame(); if (win) { AU.win(); buzz([20, 30, 40, 30, 60]); } else AU.lose();
-    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
-      + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Next visitor</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
-    onDlg('#dTeam', pickTeam); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => startDuel(team)).focus();
+    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + '<li>+' + got + ' XP</li>' + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (net ? '<p>' + (gone === 'foe' ? NET.esc(net.name) + ' left the duel.' : 'You beat ' + NET.esc(net.name) + '!') + '</p>' : '') : net ? '<p>' + (gone === 'me' ? 'You left the duel.' : NET.esc(net.name) + ' won this time. You lost nothing' + (got ? ' and got ' + got + ' XP' : '') + '.') + '</p>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
+      + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">' + (net ? 'Next player' : 'Next visitor') + '</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
+    onDlg('#dTeam', () => pickTeam(!!net)); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => (net ? NET.lobby(team) : startDuel(team))).focus();
   };
 }
 
@@ -1266,13 +1310,13 @@ function showOdds() {                                 // every random thing in t
 let shopSeg = 'eggs';
 const freeNow = p => !!p.free && Object.keys(FOUND).length >= 3, costOf = p => (freeNow(p) ? 0 : p.kaudi);
 function renderShop() {
-  const gift = PIECES.some(p => freeNow(p) && !X.own.includes(p.id)); $('#shopDot').hidden = !gift || guideOn(); $('#segDot').hidden = !gift;
-  document.querySelectorAll('#shopSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === shopSeg)); $('#eggShop').hidden = shopSeg !== 'eggs'; $('#rackShop').hidden = shopSeg !== 'clothes';
-  if (shopSeg === 'clothes' && document.body.dataset.tab === 'shop') $('#rack').innerHTML = SLOTS.map(s => '<h4>' + s.name + '</h4><div class="rack">' + PIECES.filter(p => p.slot === s.id).map(p => pieceTile(p, X.own.includes(p.id) ? 'Yours' : '')).join('') + '</div>').join('');
+  const gift = PIECES.some(p => freeNow(p) && !X.own.includes(p.id)); const shopOn = isOpen('shop'), dressOn = isOpen('clothes'); $('#shopDot').hidden = !gift || !dressOn || !shopOn || guideOn(); $('#segDot').hidden = !gift || !dressOn; $('#shopLock').hidden = shopOn; $('#shopLock').innerHTML = shopOn ? '' : lockCard('shop'); $('#shopSeg').hidden = !shopOn;
+  document.querySelectorAll('#shopSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === shopSeg)); $('#eggShop').hidden = !shopOn || shopSeg !== 'eggs'; $('#rackShop').hidden = !shopOn || shopSeg !== 'clothes'; $('#rackSub').hidden = !dressOn;
+  if (shopSeg === 'clothes' && document.body.dataset.tab === 'shop') $('#rack').innerHTML = !dressOn ? lockCard('clothes') : SLOTS.map(s => '<h4>' + s.name + '</h4><div class="rack">' + PIECES.filter(p => p.slot === s.id).map(p => pieceTile(p, X.own.includes(p.id) ? 'Yours' : '')).join('') + '</div>').join('');
   RAR.forEach(r => { const b = $('[data-buy="' + r.id + '"]'), p = priceOf(r.id); $('[data-own="' + r.id + '"]').textContent = (r.id === 'special' ? 'Takku or Ary inside. ' : '') + (INV[r.id] ? 'You have ' + INV[r.id] : 'You have none'); if (armed && armed.b === b) return; b.innerHTML = priceTag(p); b.disabled = !canPay(p); });
 }
 function buyEgg(r, b) {
-  adoptPending(false); const p = priceOf(r); if (!canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
+  adoptPending(false); const p = priceOf(r); if (!isOpen('shop') || !canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
   pay(p); INV[r] = (INV[r] || 0) + 1; saveProgress(); afterChange(); AU.unlock(); AU.ding(); buzz(20); toast(RAR[RI[r]].name + ' egg added to your eggs');
 }
 
@@ -1284,7 +1328,7 @@ function wearNow(id, slot, piece) {                   // piece: '' takes it off
   const all = Object.assign({}, X.wear); if (Object.keys(w).length) all[id] = w; else delete all[id]; X.wear = all; saveProgress();
 }
 function buyPiece(p) {                                // true when it is theirs now
-  adoptPending(false); const n = costOf(p); if (X.own.includes(p.id)) return true; if (W.kaudi < n) return false; W.kaudi -= n; X.own = X.own.concat(p.id); saveProgress(); return true;
+  adoptPending(false); const n = costOf(p); if (X.own.includes(p.id)) return true; if (W.kaudi < n || !isOpen('clothes')) return false; W.kaudi -= n; X.own = X.own.concat(p.id); saveProgress(); return true;
 }
 function openRoom(id, piece) {
   const L = CHARS.filter(c => FOUND[c.id]); if (!L.length || stopGame) return; let at = Math.max(0, L.findIndex(c => c.id === (id || lastDressed))), trial = piece && !X.own.includes(piece) ? PIECE[piece] : null, slot = piece ? PIECE[piece].slot : 'hat', sure = 0, sureT = 0, held = null;
@@ -1401,7 +1445,7 @@ $('#shopSeg').addEventListener('click', e => { const b = e.target.closest('[data
 $('#rack').addEventListener('click', e => { const b = e.target.closest('[data-p]'); if (!b) return; AU.unlock(); if (!Object.keys(FOUND).length) { toast('Open an egg first, then you have someone to dress'); return; } openRoom(null, b.dataset.p); });
 $('#tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (b) setTab(b.dataset.tab); });
 $('#games').addEventListener('click', e => { const b = e.target.closest('.game'); if (b && !b.disabled) startGame(b.dataset.g); });
-$('#duelBtn').addEventListener('click', pickTeam);
+$('#duelBtn').addEventListener('click', () => pickTeam()); $('#netBtn').addEventListener('click', duelOnline); $('#meBtn').addEventListener('click', () => { AU.unlock(); openMe(); });
 $('#clkPlay').addEventListener('click', () => setTab('play'));
 $('#playGo').addEventListener('click', e => setTab(e.currentTarget.dataset.to));
 $('#goods').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyEgg(b.dataset.buy, b); });
@@ -1453,6 +1497,10 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
   clearTimeout(armT); armT = 0; b.textContent = 'Reset everything'; resetAll(); say('Everything was reset to a new game.');
 });
 
+/* ---------- online: see online.js ---------- */
+const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, toast, dlg, openDlg, onDlg, endGame, docNow, clean, handleRemote, saveProgress, takeSave, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
+  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); } });
+
 /* ---------- frame loop ---------- */
 let last = performance.now(), first = true, lastPP = -1;
 function tick(now) {
@@ -1482,7 +1530,7 @@ if (DEV) $('#devPanel').hidden = false;
 if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
-bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); });
+bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.welcome(guideOn() && !Object.keys(FOUND).length); });
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { NET, addXp, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
