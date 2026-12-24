@@ -152,8 +152,7 @@ function pattern(host, ctx, done) {
 /* ---------- Bite the Beat: chocolates roll in on the beat, bite each one as it reaches the mouth ---------- */
 const INK = '#3A1C12', svg = (box, body) => '<svg viewBox="' + box + '" aria-hidden="true" focusable="false">' + body + '</svg>', S3 = ' stroke="' + INK + '" stroke-width="3" stroke-linejoin="round" stroke-linecap="round"';
 const TRUFFLES = [['#7B4528', '#FFF1D6'], ['#F48FA0', '#FFFFFF'], ['#FFC93C', '#7B4528'], ['#5A2E1A', '#F48FA0']].map(([a, b]) => svg('0 0 48 48', '<circle cx="24" cy="25" r="19" fill="' + a + '"' + S3 + '/><path d="M10 21c5 6 8-3 14 2s9-4 14 1" fill="none" stroke="' + b + '" stroke-width="4" stroke-linecap="round"/><circle cx="17" cy="14" r="3" fill="#fff" opacity=".6"/>'));
-const TEETH = y => [22, 40, 58].map(x => '<rect x="' + x + '" y="' + y + '" width="17" height="13" rx="4" fill="#fff"' + S3 + '/>').join('');
-const JAWS = '<div class="bb-jaw t">' + svg('0 0 98 52', '<path d="M5 48C5 18 25 4 49 4s44 14 44 44Z" fill="#FF5A4E"' + S3 + '/>' + TEETH(37)) + '</div><div class="bb-jaw b">' + svg('0 0 98 52', '<path d="M5 4c0 30 20 44 44 44s44-14 44-44Z" fill="#FF5A4E"' + S3 + '/>' + TEETH(2)) + '</div>';
+const JAW = (c, id) => '<div class="bb-jaw ' + c + '">' + svg('0 0 470 300', '<use href="#' + id + '"/>') + '</div>', JAWS = JAW('b', 'mBot') + JAW('t', 'mTop');      // the mouth from the egg screen, see index.html
 const SCALE = [392, 440, 523.25, 587.33, 659.25, 784, 880], BASS = [130.81, 110, 87.31, 98];
 const BARS = { easy: [[0, 1, 2], [0, 2], [0, 1, 2, 3], [0, 2, 3]], hard: [[0, 1, 1.5, 2], [0, 0.5, 1, 2.5], [0, 1, 2, 2.5, 3], [0, 1.5, 2, 3]] };
 function beat(host, ctx, done) {
