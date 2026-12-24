@@ -479,7 +479,7 @@ function buildCard(c) {
 /* ---------- inventory, tray, album ---------- */
 const mkInv = () => ({ common: 0, uncommon: 0, rare: 0 });
 const W = { kaudi: 0, gems: 0 };
-const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', xp: 0, seen: 1, open: [], g: 0 });      // xp: the player's own level is worked out from it, seen: the last level that was celebrated, open: parts that stay open whatever the level, for players from before levels. g: how far the guided start is, 9 when it is over
+const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', xp: 0, seen: 1, open: [], got: [], g: 0 });      // xp: the player's own level is worked out from it, seen: the last level that was celebrated, open: parts that stay open whatever the level, for players from before levels. got: gifts from the admin page that are already in this save. g: how far the guided start is, 9 when it is over
 const JOBS = ['Stir the chocolate', 'Bake the buns', 'Serve the tables', 'Sweep the floor', 'Sing for guests'];
 const newC = () => ({ jobs: JOBS.map(() => null), at: 0, ms: 0, sum: 0 });
 const C = newC();                                 // the café. jobs: character ids, at: last time it was counted, ms: how much of the till time is used, sum: Kaudi earned times milliseconds
@@ -670,7 +670,7 @@ function clean(d) {                                   // anything read back is c
     deco: ids(e.deco, SUP.guests.map(v => v.deco)), vId: SUP.guests.some(v => v.id === e.vId) ? e.vId : '', vSeen: dayOk(e.vSeen), vDone: dayOk(e.vDone),
     lv: Object.fromEntries(Object.keys(found).map(id => [id, toInt((e.lv || {})[id], 1, LV.max) || 1]).filter(p => p[1] > 1)),
     own: ids(e.own, PIECES.map(p => p.id)), wear: cleanWear(e.wear, ids(e.own, PIECES.map(p => p.id)), found),
-    week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)) });
+    week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)), got: Array.isArray(e.got) ? e.got.filter(v => typeof v === 'string' && /^[A-Z2-9]{8}$/.test(v)).slice(-60) : [] });
   if (e && typeof e.xp === 'number') Object.assign(X0, { xp: toInt(e.xp, 0, 1e7) || 0, open: ids(e.open, Object.keys(PL.unlock)) });
   else if (Object.keys(found).length) { CHARS.forEach(c => { if (found[c.id]) X0.xp += found[c.id] * PL.xp.egg[c.r] + PL.xp.fresh; }); X0.open = ['duels', 'guest', 'shop'].concat(X0.own.length ? 'clothes' : []); }       // a save from before levels: old eggs count, and nothing that was open closes
   X0.seen = Math.min((e && toInt(e.seen, 1, PL.max)) || levelAt(X0.xp), levelAt(X0.xp));
@@ -871,7 +871,7 @@ function startBite(cx, cy) {
   }
   S.lock = true; S.spots.push(spot.p.clone()); syncAct();
   const R = biteR(S.bites, S.nb), wp = choc.localToWorld(spot.p.clone()).project(cam), pxu = VH / (2 * camD * TAN);
-  mouth.style.left = (wp.x * 0.5 + 0.5) * rect.width + 'px'; mouth.style.top = (-wp.y * 0.5 + 0.5) * rect.height + 'px'; mouth.style.width = Math.max(84, R * 2.6 * pxu) + 'px';
+  mouth.style.left = (wp.x * 0.5 + 0.5) * rect.width + 'px'; mouth.style.top = (-wp.y * 0.5 + 0.5) * rect.height + 'px'; mouth.style.width = Math.max(104, R * 3.1 * pxu) + 'px';
   mouth.hidden = false; setHint('Nom nom nom'); S.anim = { k: 'chomp', t: 0, did: 0, hold: 0, last: S.bites + 1 >= S.nb, spot, R, seed: Math.random() * 6, side: wp.x > 0 ? -1 : 1 }; S.sqv -= 1.6;      // the egg stretches up, it knows what is coming
 }
 const CHOC = ['#5A2E1A', '#7B4528', '#9A5E36', '#3E1F10'], BITE_WORDS = ['Crunch!', 'Snap!', 'Chomp!', 'Krrk!', 'Yum!'];
@@ -1499,7 +1499,11 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, toast, dlg, openDlg, onDlg, endGame, docNow, clean, handleRemote, saveProgress, takeSave, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
-  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); } });
+  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); }, eggSvg, rars: RAR,
+  free: () => STORE.booted && !STORE.pending && !guideOn() && idleNow() && !dlg.open, has: id => X.got.includes(id) && !STORE.pending,
+  give: list => {                                      // gifts from the admin page. Each one is remembered in the save, so it can never count twice
+    const n = v => toInt(v, 0, 1e6) || 0; list.forEach(p => { W.kaudi = Math.min(1e9, W.kaudi + n(p.kaudi)); W.gems = Math.min(1e6, W.gems + n(p.gems)); RAR.forEach(r => { const e = n((p.eggs || {})[r.id]); if (e) INV[r.id] = Math.min(999, (INV[r.id] || 0) + e); }); X.got = X.got.concat(p.id).slice(-60); });
+    saveProgress(); refreshAll(); } });
 
 /* ---------- frame loop ---------- */
 let last = performance.now(), first = true, lastPP = -1;
