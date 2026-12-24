@@ -379,3 +379,19 @@ button.du-card { cursor: pointer; } button.du-card[disabled] { cursor: default; 
   .g-card { font-size: 1.3rem; }
 }
 @media (prefers-reduced-motion: reduce) { .guide, .stage.lit::after, .ou-face.in, .ou-face.happy { animation: none; } .wobble, .lv-pic.pop, .du-card.deal, .du-cheer, .du-team.hop img, .du-boom.go { animation: none !important; } .bite-word { animation: none; } .toast { transition: none; } }
+
+/* clothes */
+.reveal-btns .btn { white-space: nowrap; } @media (max-width: 480px) { .reveal-btns { gap: 7px; } .reveal-btns .btn { padding: 9px 12px; } #lvBtn { gap: 7px; } }
+.seg { display: flex; gap: 4px; padding: 4px; border: 2px solid var(--line); border-radius: 16px; }
+.seg button { position: relative; flex: 1; min-width: 0; min-height: 40px; padding: 4px; border: 0; border-radius: 11px; background: transparent; color: var(--ink); font: inherit; font-weight: 800; font-size: .95rem; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--sun); color: #3A1C12; }
+#eggShop:not([hidden]), #rackShop:not([hidden]) { display: grid; gap: 14px; } #rack h4 { margin: 12px 0 6px; font-size: 1rem; font-weight: 800; } #rack h4:first-child { margin-top: 0; }
+.seg .dot { position: absolute; top: 5px; right: 8px; width: 12px; height: 12px; border-radius: 50%; background: var(--coral); border: 2px solid #FFF3DF; } .seg .dot[hidden] { display: none; }
+.rack { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.piece { align-content: start; padding: 6px 4px 8px; color: var(--ink); font-size: .8rem; } .piece img, .piece .q { width: 76%; } .piece .q { font-size: 1.7rem; color: var(--muted); }
+.alb.piece > span { white-space: normal; line-height: 1.15; min-height: 2.3em; display: grid; place-items: center; } .alb.piece > .q { min-height: 0; } .piece small { font-weight: 800; color: var(--muted); font-size: .8rem; }
+#drRack { grid-template-columns: repeat(4, minmax(0, 1fr)); } .piece[aria-pressed="true"] { background: var(--sun); color: #3A1C12; border-color: #3A1C12; } .piece[aria-pressed="true"] small, .piece[aria-pressed="true"] .q { color: #3A1C12; }
+.piece .cost { gap: 3px; } .piece .cost svg { width: 15px; height: 15px; } #drRack .piece { font-size: .74rem; padding: 6px 2px 8px; } #drRack small { font-size: .74rem; }
+.dr-stage { position: relative; display: grid; justify-items: center; } #drPic { width: min(100%, 38dvh, 300px); aspect-ratio: 1; touch-action: pan-y; cursor: grab; } #drName { font-family: var(--font-display); font-weight: 400; font-size: 1.35rem; line-height: 1; }
+.dr-nav { position: absolute; top: 42%; padding: 4px 15px 7px; font-size: 1.5rem; line-height: 1; } #drPrev { left: 0; } #drNext { right: 0; }
+.dr-foot { display: grid; gap: 10px; min-height: 104px; align-content: start; } .dr-foot .btn { justify-self: stretch; justify-content: center; display: flex; } .dr-foot .btn[hidden] { display: none; }
