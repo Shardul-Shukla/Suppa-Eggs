@@ -53,32 +53,33 @@ SUP.friends = [
   { id: 'cafe', ids: ['takku', 'ary'], title: 'Together again', hint: { takku: 'This café had two of us, you know.', ary: 'It is not the same without my other half.' }, line: { takku: 'There you are, Ary. The café was too quiet.', ary: 'I looked in every single egg for you, Takku.' } }
 ];
 
-/* The weekly guests, easiest first. ask: the riddle, ok: everyone who fits (pals: two best friends fit instead), need: how many to bring,
+/* The weekly guests, easiest first. ask: the riddle, ok: everyone who fits (pals: two best friends fit instead, wear: so does anyone in clothes with this tag), need: how many to bring,
    deco: what they leave in the café (drawn in cafe.js). Their looks are at the end of makeBuilders. */
 SUP.guests = [
-  { id: 'g_fedora', name: 'Madame Fedora', story: 'The wind took my hat, right over the river! Cheer me up, dear.', ask: 'Show me two characters who wear something on their head, like a hat or a hood.', need: 2, ok: ['dotty', 'baku', 'kiri', 'jory', 'marlo', 'orla', 'vesper', 'kaelen'], deco: 'hats', gives: 'Hat stand', thanks: 'What style! Keep my old hat stand, I will buy a new hat.' },
+  { id: 'g_fedora', name: 'Madame Fedora', story: 'The wind took my hat, right over the river! Cheer me up, dear.', ask: 'Show me two characters who wear something on their head, like a hat or a hood.', need: 2, wear: 'head', ok: ['dotty', 'baku', 'kiri', 'jory', 'marlo', 'orla', 'vesper', 'kaelen'], deco: 'hats', gives: 'Hat stand', thanks: 'What style! Keep my old hat stand, I will buy a new hat.' },
   { id: 'g_salt', name: 'Skipper Salt', story: 'Forty years at sea, and now my boat is in the workshop. I miss the splashing.', ask: 'Bring me two characters who love water.', need: 2, ok: ['mossle', 'kiri', 'marlo', 'koralu', 'tidarion'], deco: 'fish', gives: 'Fish bowl', thanks: 'Ahh, I can smell the waves. Look after my little fish for me.' },
   { id: 'g_fluff', name: 'Granny Fluff', story: 'I knit warmers for tails. Nobody at home has a tail.', ask: 'Bring me two characters with a tail.', need: 2, ok: ['nibbin', 'tuffle', 'fennix', 'koralu', 'prismew', 'leovar', 'draqo', 'unara', 'nyxarion', 'kitsuro', 'aurelia'], deco: 'rug', gives: 'Cosy rug', thanks: 'A perfect fit! I had wool left over, so I knitted you a rug.' },
-  { id: 'g_fern', name: 'Mr. Fern', story: 'My garden is under snow, and I am forgetting what green looks like.', ask: 'Show me two characters who are green, or dressed in green.', need: 2, ok: ['mossle', 'pebblo', 'zinnia', 'sena', 'kiri', 'ary'], deco: 'plant', gives: 'Big plant', thanks: 'Now that is green! This plant will be happy with you.' },
+  { id: 'g_fern', name: 'Mr. Fern', story: 'My garden is under snow, and I am forgetting what green looks like.', ask: 'Show me two characters who are green, or dressed in green.', need: 2, wear: 'green', ok: ['mossle', 'pebblo', 'zinnia', 'sena', 'kiri', 'ary'], deco: 'plant', gives: 'Big plant', thanks: 'Now that is green! This plant will be happy with you.' },
   { id: 'g_postie', name: 'Postie Joy', story: 'I carry love letters all day long, but I never see anyone read them.', ask: 'Bring me two characters who are best friends.', need: 2, pals: true, ok: [], deco: 'photo', gives: 'Friendship photo', thanks: 'My heart! Quick, stand together, I am taking a picture.' },
   { id: 'g_tinker', name: 'Tinker Bo', story: 'I lost my toolbox, and my hands feel so empty.', ask: 'Show me two characters who always hold something in their hands.', need: 2, ok: ['baku', 'jory', 'marlo', 'sena', 'orla', 'vesper', 'bron', 'solara', 'seraphine', 'kaelen'], deco: 'clock', gives: 'Wall clock', thanks: 'Good tools, those. I fixed this clock for you, it even shows the right time.' },
   { id: 'g_luma', name: 'Little Luma', story: 'I am not scared of the dark. I just do not like it. At all.', ask: 'Bring me two characters who bring light or fire with them.', need: 2, ok: ['jory', 'fennix', 'glimmoth', 'orla', 'solara', 'kitsuro', 'aurelia', 'draqo'], deco: 'lights', gives: 'Fairy lights', thanks: 'So bright! Now I am brave, and you can have my fairy lights.' },
-  { id: 'g_breeze', name: 'Professor Breeze', story: 'I have studied flying for thirty years, and I have never left the ground.', ask: 'Bring me two characters with wings.', need: 2, ok: ['glimmoth', 'draqo', 'unara', 'aurelia', 'nyxarion', 'seraphine'], deco: 'butterflies', gives: 'Paper butterflies', thanks: 'Marvellous! I folded these while I watched them fly.' }
+  { id: 'g_breeze', name: 'Professor Breeze', story: 'I have studied flying for thirty years, and I have never left the ground.', ask: 'Bring me two characters with wings.', need: 2, wear: 'wings', ok: ['glimmoth', 'draqo', 'unara', 'aurelia', 'nyxarion', 'seraphine'], deco: 'butterflies', gives: 'Paper butterflies', thanks: 'Marvellous! I folded these while I watched them fly.' }
 ];
 
-SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
+/* own(g, slot): a group for parts that disappear when something is worn in that place. '+suit' is the opposite: only there with an egg suit */
+SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC, own }) => {
   const PI = Math.PI, both = fn => { fn(-1); fn(1); };
   const GOLD = '#FFC93C', CORAL = '#FF5A4E';
 
   /* ---- people ---- */
   function human(g, o) {
     const sk = o.skin || '#FFD3B0', sl = o.sleeve || o.top;
-    if (o.cape) part(g, G.c, o.cape, { p: [0, -0.4, -0.32], s: [0.95, 1.75, 0.32] });
-    if (o.wings) both(s => fan(g, s * 0.35, 0.05, -0.4, s, 6, 1.7, 0.16, 0.45, 0.27, 0.17, o.wings));
-    if (o.robe) part(g, G.c, o.top, { p: [0, -0.5, 0], s: [0.85, 1.7, 0.75] });
+    if (o.cape) part(own(g, 'back'), G.c, o.cape, { p: [0, -0.4, -0.32], s: [0.95, 1.75, 0.32] });
+    const bk = own(g, 'back'), lg = own(g, 'suit'), hr = own(g, 'hat'); if (o.wings) both(s => fan(bk, s * 0.35, 0.05, -0.4, s, 6, 1.7, 0.16, 0.45, 0.27, 0.17, o.wings));
+    if (o.robe) { part(lg, G.c, o.top, { p: [0, -0.5, 0], s: [0.85, 1.7, 0.75] }); part(own(g, '+suit'), G.s, o.top, { p: [0, -0.35, 0], s: [0.55, 0.7, 0.45] }); }
     else {
       part(g, G.s, o.top, { p: [0, -0.35, 0], s: [0.55, 0.7, 0.45] });
-      both(s => { part(g, G.y, o.legs || '#3B5C9E', { p: [s * 0.2, -1.0, 0], s: [0.15, 0.5, 0.15] }); part(g, G.s, o.shoes || INKC, { p: [s * 0.2, -1.28, 0.08], s: [0.22, 0.12, 0.32] }); });
+      both(s => { part(lg, G.y, o.legs || '#3B5C9E', { p: [s * 0.2, -1.0, 0], s: [0.15, 0.5, 0.15] }); part(lg, G.s, o.shoes || INKC, { p: [s * 0.2, -1.28, 0.08], s: [0.22, 0.12, 0.32] }); });
     }
     if (o.belt) part(g, G.y, o.belt, { p: [0, -0.48, 0], s: [0.56, 0.1, 0.47], ol: 0 });
     if (o.apron) part(g, G.s, o.apron, { p: [0, -0.42, 0.2], s: [0.4, 0.55, 0.3], ol: 0 });
@@ -86,9 +87,9 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
     if (o.hair) {
       part(g, G.s, o.hair, { p: [0, 0.78, -0.12], s: [0.72, 0.6, 0.62] });
       if (o.style === 'long') part(g, G.s, o.hair, { p: [0, 0.1, -0.34], s: [0.62, 0.95, 0.3] });
-      if (o.style === 'bun') part(g, G.s, o.hair, { p: [0, 1.45, -0.12], s: 0.28 });
+      if (o.style === 'bun') part(hr, G.s, o.hair, { p: [0, 1.45, -0.12], s: 0.28 });
       if (o.style === 'twin') both(s => part(g, G.s, o.hair, { p: [s * 0.8, 0.55, -0.1], s: [0.24, 0.42, 0.24], r: [0, 0, s * 0.3] }));
-      if (o.style === 'spike') for (let i = -2; i <= 2; i++) part(g, G.c, o.hair, { p: [i * 0.26, 1.32 - Math.abs(i) * 0.12, -0.05], s: [0.17, 0.5, 0.17], r: [0, 0, -i * 0.35] });
+      if (o.style === 'spike') for (let i = -2; i <= 2; i++) part(hr, G.c, o.hair, { p: [i * 0.26, 1.32 - Math.abs(i) * 0.12, -0.05], s: [0.17, 0.5, 0.17], r: [0, 0, -i * 0.35] });
     }
     part(g, G.s, sk, { p: [0, 0.62, 0.04], s: [0.64, 0.6, 0.58] });
     if (o.beard) part(g, G.s, o.beard, { p: [0, 0.28, 0.32], s: [0.46, 0.36, 0.34] });
@@ -98,7 +99,7 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
       part(g, G.s, sl, { p: [s * 0.64, -0.26, 0.04], s: [0.17, 0.42, 0.17], r: [0, 0, s * 0.35] }); part(g, G.s, sk, { p: [s * 0.8, -0.6, 0.08], s: 0.14 });
     });
     smile(g, 0.5, 0.62, 0.14);
-    (HATS[o.hat] || (() => {}))(g, o.hatCol || CORAL, o.hatBand || GOLD);
+    (HATS[o.hat] || (() => {}))(o.hat === 'sun' ? g : hr, o.hatCol || CORAL, o.hatBand || GOLD);
     (PROPS[o.prop] || (() => {}))(g, o.propCol || GOLD);
   }
   const HATS = {
@@ -128,11 +129,11 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
 
   /* ---- animals that sit up ---- */
   function beast(g, o) {
-    const m = o.c, lt = o.belly || '#FFF1D6', ft = o.feet || m;
+    const m = o.c, lt = o.belly || '#FFF1D6', ft = o.feet || m, bk = own(g, 'back'), lg = own(g, 'suit');
     if (o.shell) { part(g, G.s, o.shell, { p: [0, -0.4, -0.42], s: [0.98, 0.95, 0.62] }); dots(g, [[-0.55, 0.1, -0.78], [0.55, 0.1, -0.78], [0, -0.5, -1.02]], o.shell2 || lt, 0.17); }
-    if (o.wings) both(s => fan(g, s * 0.45, 0.0, -0.4, s, o.wingN || 5, 1.5, 0.14, 0.4, 0.3, 0.2, o.wings));
-    if (o.moth) both(s => { part(g, G.s, o.moth[0], { p: [s * 1.05, 0.35, -0.35], s: [0.75, 0.62, 0.07], r: [0, 0, s * 0.5] }); part(g, G.s, o.moth[1], { p: [s * 0.85, -0.6, -0.35], s: [0.5, 0.48, 0.07], r: [0, 0, -s * 0.4] });
-      part(g, G.s, o.moth[2], { p: [s * 1.15, 0.4, -0.29], s: [0.28, 0.28, 0.05], ol: 0 }); part(g, G.s, INKC, { p: [s * 1.15, 0.4, -0.25], s: [0.12, 0.12, 0.04], ol: 0 }); });
+    if (o.wings) both(s => fan(bk, s * 0.45, 0.0, -0.4, s, o.wingN || 5, 1.5, 0.14, 0.4, 0.3, 0.2, o.wings));
+    if (o.moth) both(s => { part(bk, G.s, o.moth[0], { p: [s * 1.05, 0.35, -0.35], s: [0.75, 0.62, 0.07], r: [0, 0, s * 0.5] }); part(bk, G.s, o.moth[1], { p: [s * 0.85, -0.6, -0.35], s: [0.5, 0.48, 0.07], r: [0, 0, -s * 0.4] });
+      part(bk, G.s, o.moth[2], { p: [s * 1.15, 0.4, -0.29], s: [0.28, 0.28, 0.05], ol: 0 }); part(bk, G.s, INKC, { p: [s * 1.15, 0.4, -0.25], s: [0.12, 0.12, 0.04], ol: 0 }); });
     if (o.spikes) for (let r = 0; r < 4; r++) for (let i = 0; i < 9; i++) { const a = -1.75 + i * 0.4375, y = 0.75 - r * 0.42; part(g, G.c, r % 2 ? o.spikes[0] : o.spikes[1], { p: [Math.sin(a) * 0.88, y + Math.cos(a) * 0.35, -0.3 - r * 0.05], s: [0.14, 0.5, 0.14], r: [-0.5, 0, -a] }); }
     if (o.tails) for (let i = 0; i < o.tails; i++) { const a = (i - (o.tails - 1) / 2) * 0.36, L = 2.0; part(g, G.s, m, { p: [Math.sin(a) * L * 0.55, -0.75 + Math.cos(a) * L * 0.55, -0.55 - (i % 2) * 0.12], s: [0.2, 0.85, 0.16], r: [0, 0, -a] }); part(g, G.s, o.tip || lt, { p: [Math.sin(a) * L * 0.92, -0.75 + Math.cos(a) * L * 0.92, -0.5 - (i % 2) * 0.12], s: [0.2, 0.32, 0.17], r: [0, 0, -a] }); }
     part(g, G.s, m, { p: [0, -0.55, 0], s: [0.72, 0.78, 0.62] }); part(g, G.s, lt, { p: [0, -0.55, 0.36], s: [0.46, 0.56, 0.32], ol: 0 });
@@ -141,7 +142,7 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
     if (o.muzzle !== false) { part(g, G.s, lt, { p: [0, 0.3, 0.52], s: [0.4, 0.27, 0.28], ol: 0.02 }); part(g, G.s, o.nose || INKC, { p: [0, 0.42, 0.79], s: [0.1, 0.07, 0.07], ol: 0 }); } else smile(g, 0.34, 0.68, 0.22);
     eyes(g, 0.64, 0.52, 0.34, o.eye || 0.16);
     both(s => {
-      part(g, G.s, ft, { p: [s * 0.34, -1.25, 0.26], s: [0.26, 0.15, 0.36] }); part(g, G.s, m, { p: [s * 0.62, -0.42, 0.26], s: [0.17, 0.32, 0.18], r: [0, 0, s * 0.4] });
+      part(lg, G.s, ft, { p: [s * 0.34, -1.25, 0.26], s: [0.26, 0.15, 0.36] }); part(g, G.s, m, { p: [s * 0.62, -0.42, 0.26], s: [0.17, 0.32, 0.18], r: [0, 0, s * 0.4] });
       if (o.cheek) part(g, G.s, o.cheek, { p: [s * 0.54, 0.38, 0.5], s: [0.13, 0.08, 0.06], ol: 0 });
       if (EARS[o.ear]) EARS[o.ear](g, s, m, o.earIn || '#FFB0A0');
       if (HORNS[o.horn]) HORNS[o.horn](g, s, o.hornCol || '#FFF7E0');
@@ -213,7 +214,7 @@ SUP.makeBuilders = ({ part, G, eyes, smile, fan, dots, INKC }) => {
       for (let i = 0; i < 7; i++) { part(g, G.s, a, { p: [0, -0.5 + i * 0.2, -0.12 + Math.sin(i * 0.6) * 0.14], s: [0.42, 0.3, 0.38] }); part(g, G.s, b, { p: [0, -0.5 + i * 0.2, 0.12 + Math.sin(i * 0.6) * 0.14], s: [0.27, 0.13, 0.2], ol: 0 }); }
       part(g, G.s, a, { p: [0, 1.05, 0.08], s: [0.66, 0.54, 0.62] }); part(g, G.s, b, { p: [0, 0.9, 0.56], s: [0.4, 0.26, 0.32] }); eyes(g, 1.2, 0.5, 0.3, 0.15); dots(g, [[-0.12, 1.0, 0.86], [0.12, 1.0, 0.86]], INKC, 0.04);
       both(s => { part(g, G.c, gd, { p: [s * 0.4, 1.85, -0.05], s: [0.09, 0.9, 0.09], r: [0, 0, -s * 0.4] }); part(g, G.c, gd, { p: [s * 0.66, 1.85, -0.05], s: [0.07, 0.45, 0.07], r: [0, 0, -s * 1.1] }); fan(g, s * 0.5, 0.95, -0.15, s, 3, 0.75, 0.06, 0.9, 0.4, 0.13, [b, '#CDB2FF', b]); });
-      part(g, G.o, '#CDB2FF', { p: [0, 1.62, 0.3], s: [0.14, 0.2, 0.1] });
+      part(own(g, 'hat'), G.o, '#CDB2FF', { p: [0, 1.62, 0.3], s: [0.14, 0.2, 0.1] });
     }
   };
 };
