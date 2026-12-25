@@ -2,7 +2,7 @@
    The server is api/index.py. Without it, or without internet, the game plays on alone and nothing here gets in the way.
    g: everything this needs from game.js, see the call of SUP.makeOnline there. */
 (() => { 'use strict';
-const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000;
+const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000;
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), wait = ms => new Promise(r => setTimeout(r, ms));
 const four = s => s.replace(/(.{4})(?=.)/g, '$1-');
 
@@ -52,12 +52,15 @@ SUP.makeOnline = g => {
       t = setTimeout(async () => { let e = null; try { await call('name', { name: v }); } catch (x) { e = x; } if (!i.isConnected || i.value.trim() !== v || q('#idGo').disabled) return; if (!e) { s.textContent = v + ' is free'; s.className = 'id-say fine'; } else if (e.code === 'taken' || e.code === 'name') fail(e); else s.textContent = HINT; }, 450);
     });
   }
+  function newKey() {                                    // the secret code of an ID that is being made. It is kept until the server has answered, so asking twice never makes two
+    let k = g.lsGet(NEWKEY); if (!/^[2-9A-HJ-NP-Z]{16}$/.test(k || '')) { k = [...crypto.getRandomValues(new Uint8Array(16))].map(n => '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'[n & 31]).join(''); g.lsSet(NEWKEY, k); } return k;
+  }
   function askNew(first, then, must) {                   // must: the very first visit. It only closes with an ID, or when the server cannot be reached
     openDlg('Create your ID', '<form class="win id-form" id="idForm"><h3>' + (first ? 'Welcome to SupEggs!' : 'Create your ID') + '</h3><p>' + (first ? 'Create your ID to start. Nobody else can have the same name.' : 'Your game is then saved online, and you can add friends and duel them.') + '</p>' + nameBox('') + '<button class="btn primary" type="submit" id="idGo">Create my ID</button><div class="dlg-foot"><button class="btn quiet" type="button" id="idOld">I already have an ID</button>' + (must ? '<button class="btn quiet" type="button" id="idLater" hidden>Play without ID for now</button>' : '<button class="btn quiet" type="button" id="dClose">Later</button>') + '</div></form>');
     g.hold(!!must); g.onClose(then); onDlg('#dClose', () => dlg.close()); onDlg('#idLater', () => dlg.close()); onDlg('#idOld', () => askOld(then, must ? () => askNew(first, then, must) : null)); watchName(); q('#idName').focus();
     q('#idForm').addEventListener('submit', async e => {
       e.preventDefault(); const b = q('#idGo'); if (b.disabled) return; busy(b, true); AU.unlock();
-      try { const r = await call('create', { name: q('#idName').value, save: g.docNow() }); me = { id: r.id, secret: r.secret, name: r.name, wins: 0, asks: 0, free: false }; up = true; connect(); g.saveProgress(); AU.reveal(3); showCode(true, then); } catch (x) { busy(b, false); fail(x); AU.bad(); }
+      try { const r = await call('create', { name: q('#idName').value, key: newKey(), save: g.docNow() }); g.lsSet(NEWKEY, ''); me = { id: r.id, secret: r.secret, name: r.name, wins: 0, asks: 0, free: false }; up = true; connect(); g.saveProgress(); AU.reveal(3); showCode(true, then); } catch (x) { busy(b, false); fail(x); AU.bad(); }
     });
   }
   function showCode(fresh, then) {
@@ -89,8 +92,14 @@ SUP.makeOnline = g => {
       paying = false; if (!me || me.id !== id) return; if (r) { me.name = r.name; me.free = false; keep(); g.paid(r.price, r.rev); g.changed(); AU.reveal(2); toast('Hello, ' + me.name + '!'); if (b.isConnected) g.openMe(); } else if (b.isConnected) { busy(b, false); fail(bad); AU.bad(); }
     });
   }
+  function askOut() {                                    // the game stays online with the ID, this device starts again empty
+    openDlg('Log out', '<div class="win"><h3>Log out?</h3><p>Your game stays saved online. To come back you need your <b>secret code</b>, so save it first.</p><p class="id-code" id="idCode">' + secretCode() + '</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idCopy">Copy code</button><button class="btn" type="button" id="idOut">Log out</button><button class="btn primary" type="button" id="dClose">Stay</button></div></div>');
+    onDlg('#dClose', () => g.openMe()).focus(); onDlg('#idCopy', e => copy(secretCode(), e.currentTarget));
+    onDlg('#idOut', async e => { const b = e.currentTarget; busy(b, true); try { await push(); } catch (x) { if (b.isConnected) { busy(b, false); fail({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); AU.bad(); } return; }
+      if (!me || !b.isConnected) return; me = null; g.lsSet(KEY, ''); g.lsSet(ASKED, ''); g.startOver(); });
+  }
   function askDelete() {
-    openDlg('Delete my ID', '<div class="win"><h3>Delete your ID?</h3><p>Your name, ID and online save are deleted for good, and the secret code stops working. The game on this device stays.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idDel">Delete for good</button><button class="btn primary" type="button" id="dClose">Keep it</button></div></div>'); onDlg('#dClose', () => g.openMe()).focus();
+    openDlg('Delete my ID', '<div class="win"><h3>Delete your ID?</h3><p>Your ID, friends and online save are deleted for good, and the secret code stops working. Your name is free again, so another player can take it. The game on this device stays.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idDel">Delete for good</button><button class="btn primary" type="button" id="dClose">Keep it</button></div></div>'); onDlg('#dClose', () => g.openMe()).focus();
     onDlg('#idDel', async e => { const b = e.currentTarget; busy(b, true); try { await call('delete'); me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.lsSet(ASKED, g.today()); g.saveProgress(); g.changed(); dlg.close(); toast('Your ID was deleted'); } catch (x) { busy(b, false); fail(x); AU.bad(); } });
   }
   async function welcome(isNew) {                         // a new player makes an ID before the first egg. Everybody else without one is asked at the start, when the server answers
@@ -154,6 +163,6 @@ SUP.makeOnline = g => {
     }
   }
 
-  return { me: () => me, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, showCode, friends, copy, lobby, esc, call };
+  return { me: () => me, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, showCode, friends, copy, lobby, esc, call };
 };
 })();
