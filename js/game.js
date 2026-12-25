@@ -565,12 +565,13 @@ function levelUpShow() {                              // once the player is back
 }
 function openMe() {                                   // the player's own page
   const n = myLevel(), m = NET.me(), max = n >= PL.max;
-  openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? '<p class="sub">ID #' + m.id + '. Wins against players: ' + num(m.wins) + '.</p>' : '')
-    + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + '</div></div>'
+  openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? '<div class="fr-me"><span>User ID <b id="idCode">' + m.id + '</b></span><button class="btn quiet" type="button" id="meCopy">Copy</button></div>' + (m.free ? '<p class="sub me-free">Another player already had your name. You can pick a new one for free.</p>' : '') : '')
+    + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + (m ? '<small>Wins against players: ' + num(m.wins) + '</small>' : '') + '</div></div>'
+    + (m ? '<div class="dlg-foot me-main"><button class="btn primary" type="button" id="meFr">Friends' + (m.asks ? ' <em class="badge">' + m.asks + '<span class="sr"> new requests</span></em>' : '') + '</button><button class="btn" type="button" id="meName">Change name ' + (m.free ? '' : gems(CFG.nameGems)) + '</button></div>' : '')
     + '<ul class="road">' + PARTS.map(p => { const on = isOpen(p[0]); return '<li class="' + (on ? 'on' : '') + '"><i>' + (on ? '✓' : LOCK) + '</i><span><b>' + p[1] + '</b><small>' + p[2] + '</small></span><em>' + (on ? 'Open' : 'Level ' + PL.unlock[p[0]]) + '</em></li>'; }).join('') + '</ul>'
-    + (m ? '<div class="dlg-foot me-foot"><button class="btn" type="button" id="meCode">Secret code</button><button class="btn" type="button" id="meName">Change name</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
-      : '<p class="sub" id="meWhy">With an ID your game is also saved online, and you can duel other players.</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>'));
-  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#meCode', () => NET.showCode()); onDlg('#meName', NET.askRename); onDlg('#meDel', NET.askDelete);
+    + (m ? '<div class="dlg-foot me-foot"><button class="btn" type="button" id="meCode">Secret code</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
+      : '<p class="sub" id="meWhy">With an ID your game is also saved online, and you can add friends and duel them.</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>'));
+  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#meCode', () => NET.showCode()); onDlg('#meName', NET.askRename); onDlg('#meFr', NET.friends); onDlg('#meCopy', e => NET.copy(m.id, e.currentTarget)); onDlg('#meDel', NET.askDelete);
   const sure = fn => async () => { if (await NET.ready()) fn(); else if (dlgB.querySelector('#meWhy')) $('#meWhy').textContent = 'Online play cannot be reached right now. Please try again later. Your game is safe on this device.'; else toast('No connection right now'); }; onDlg('#meNew', sure(() => NET.askNew(false))); onDlg('#meOld', sure(() => NET.askOld())); dlg.scrollTop = 0;
 }
 
@@ -1199,7 +1200,7 @@ function buildGames() {
   $('#games').innerHTML = Object.keys(SUP.games).map(id => '<button type="button" class="game" data-g="' + id + '">' + pics[id] + '<b>' + SUP.games[id].name + '</b><span>' + SUP.games[id].what + '</span></button>').join('');
 }
 
-const dlg = $('#dlg'), dlgB = $('#dlgBody'); let stopGame = null, dlgDone = null, dlgLive = false;      // dlgDone: called once when the dialog closes
+const dlg = $('#dlg'), dlgB = $('#dlgBody'); let stopGame = null, dlgDone = null, dlgLive = false, dlgHold = false;      // dlgDone: called once when the dialog closes
 function openDlg(label, html) { dlg.setAttribute('aria-label', label); dlgB.innerHTML = html; if (!dlg.open) dlg.showModal(); dlgLive = true; }
 function onDlg(sel, fn) { const b = dlgB.querySelector(sel); if (b) b.addEventListener('click', fn); return b; }
 function gameGuests() {                               // up to five characters the player has met, as customers
@@ -1213,9 +1214,9 @@ function startGame(id) {
 }
 function endGame() { if (stopGame) { const f = stopGame; stopGame = null; f(); } }
 // Tidy up at once when a dialog closes. The browser's own 'close' event comes a moment later and could wipe a dialog opened in between.
-function dlgShut() { if (!dlgLive) return; dlgLive = false; endGame(); dlgB.textContent = ''; const f = dlgDone; dlgDone = null; if (f) f(); }
+function dlgShut() { if (!dlgLive) return; dlgLive = dlgHold = false; endGame(); dlgB.textContent = ''; const f = dlgDone; dlgDone = null; if (f) f(); }
 const dlgClose = dlg.close.bind(dlg); dlg.close = () => { if (dlg.open) { dlgClose(); dlgShut(); } };
-dlg.addEventListener('cancel', e => { e.preventDefault(); dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlgShut(); });
+dlg.addEventListener('cancel', e => { e.preventDefault(); if (!dlgHold) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlgShut(); });
 
 function rollChest() {                            // decided and paid out at once, so closing the page never loses a chest
   const t = CFG.chest, kind = pickW(t.kind);
@@ -1514,7 +1515,8 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, toast, dlg, openDlg, onDlg, endGame, docNow, clean, handleRemote, saveProgress, takeSave, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
-  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); } });
+  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.asks > 0 || m.free); b.classList.toggle('news', on); b.title = !on ? '' : m.asks ? 'You have a friend request' : 'You can pick a new name'; },
+  hold: v => { dlgHold = v; }, nameGems: CFG.nameGems, gems: () => W.gems, gemTag: gems, paid: (n, rev) => { adoptPending(false); W.gems = Math.max(0, W.gems - n); STORE.rev = Math.max(STORE.rev, rev); saveProgress(); afterChange(); } });
 
 /* ---------- frame loop ---------- */
 let last = performance.now(), first = true, lastPP = -1;

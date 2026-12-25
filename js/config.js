@@ -19,6 +19,7 @@ window.SUP = {
     // shop
     eggPrice: { common: 500, uncommon: 1000, rare: 2500, epic: 6000, legendary: 15000, mythic: 40000 },
     specialGems: 100,
+    nameGems: 5,               // a new player name. The same number is in api/index.py, NAME_GEMS
 
     // the player's own level. base and step: going from level n to n + 1 costs base + n * step XP. kaudi: paid for every new level. unlock: the level at which each part of the game opens
     player: { max: 100, base: 20, step: 10, kaudi: 50, unlock: { duels: 3, online: 5, guest: 8, shop: 10, clothes: 25 },
