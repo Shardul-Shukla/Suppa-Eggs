@@ -1,7 +1,9 @@
-"""SupEggs server: player IDs, online saves and the referee for online duels.
+"""SupEggs server: player IDs, friends, online saves and the referee for online duels.
 One address, POST /api, with {"op": "..."} and JSON back. It only uses Python's own library.
 Everything is kept in a Redis database (Upstash through Vercel). Without one it answers "off", and the game simply plays offline.
-No passwords, emails or real names: a player is a nickname, an ID and a secret recovery code, of which only a hash is kept."""
+No passwords, emails or real names: a player is a name nobody else has, a User ID that never changes, and a secret recovery code, of which only a hash is kept.
+What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent.
+And n:<name> says which User ID has that name."""
 import hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
 from http.server import BaseHTTPRequestHandler
 
@@ -12,6 +14,9 @@ STARS, CAP = {'common': 1, 'uncommon': 2, 'rare': 3, 'epic': 4, 'legendary': 5, 
 LEVEL_BONUS, LEVEL_MAX, PAL_BONUS = 0.01, 10, 0.1
 TURN, TURN_AWAY, SHOW = 40, 15, 6                 # seconds to choose a card, the same once a player has been away, and the time the fight on screen takes
 DUEL_LIFE = 1800
+NAME_GEMS = 5                                     # price of a new name, the same as nameGems in js/config.js
+XP_BASE, XP_STEP, XP_MAX = 20, 10, 100            # the player's level, the same as player in js/config.js
+FRIENDS, ASKS, ASK_AGAIN = 50, 30, 7 * 86400      # most friends, most open requests, and how long a declined player has to wait
 # rarity, HP, Attack, Defense, Speed. The same numbers as in js/characters.js, tools/check_server.py compares them
 CARDS = {
     'mossle': ('common', 48, 14, 10, 8), 'pebblo': ('common', 58, 10, 18, 4), 'dotty': ('common', 46, 15, 9, 14), 'nibbin': ('common', 40, 16, 7, 20), 'baku': ('common', 54, 13, 13, 7),
@@ -69,22 +74,68 @@ def limit(what, who, most, secs):
 
 
 # ---------- players ----------
+UNSEEN = '\u034f\u115f\u1160\u17b4\u17b5\u180b\u180c\u180d\u180f\u3164\uffa0'          # letters that show nothing, so two names could look the same
+TWINS = str.maketrans('\u0430\u0435\u043e\u0440\u0441\u0443\u0445\u0456\u0458\u0455\u03bf\u03b1', 'aeopcyxijsoa')          # Russian and Greek letters that look like ours
+
+
+def name_key(name):
+    """Ary, ARY, a r y and A-r-y are the same name."""
+    v = unicodedata.normalize('NFKC', name).casefold(); return 'n:' + ''.join(ch for ch in v if unicodedata.category(ch)[0] in 'LMN').translate(TWINS)
+
+
 def clean_name(v):
     v = ' '.join(unicodedata.normalize('NFKC', v if isinstance(v, str) else '').split())
     if not 2 <= len(v) <= 14: raise Oops('name', 'Use 2 to 14 letters.')
     if not all(ch in " _-'." or unicodedata.category(ch)[0] in 'LMN' for ch in v) or not any(ch.isalpha() for ch in v): raise Oops('name', 'Only letters, numbers and spaces, please.')
+    if any(ch in UNSEEN or '\ufe00' <= ch <= '\ufe0f' or ch >= '\U000e0000' for ch in v): raise Oops('name', 'Only letters, numbers and spaces, please.')
     flat = re.sub(r'[\W_]', '', v.lower()).translate(str.maketrans('013457@$', 'oieastas'))
     if any(b in flat for b in BAD_NAMES): raise Oops('name', 'Please choose another name.')
     return v
 
 
-def who(b):
-    """The signed in player, with the save that is stored."""
+def signed(b, *more):
+    """The signed in player, and the answers to any more questions for the database, asked in the same go."""
     pid, secret = b.get('id'), b.get('secret')
-    if not isinstance(pid, str) or not isinstance(secret, str) or not re.fullmatch('[%s]{6}' % ABC, pid) or len(secret) > 40: raise Oops('auth', 'This ID and code do not belong together.', 401)
-    raw, save = db(['GET', 'u:' + pid], ['GET', 's:' + pid]); u = load(raw)
+    if not is_id(pid) or not isinstance(secret, str) or len(secret) > 40: raise Oops('auth', 'This ID and code do not belong together.', 401)
+    raw, *rest = db(['GET', 'u:' + pid], *[[c, k + pid] for c, k in more]); u = load(raw)
     if not u or not hmac.compare_digest(u['hash'], digest(secret)): raise Oops('auth', 'This ID and code do not belong together.', 401)
-    u['id'] = pid; return u, load(save)
+    u['id'] = pid; return [u] + rest
+
+
+def is_id(v): return isinstance(v, str) and bool(re.fullmatch('[%s]{6}' % ABC, v))
+
+
+def who(b): u, save = signed(b, ('GET', 's:')); return u, load(save)
+
+
+def level(save):
+    """The player's level, worked out from the XP in the save."""
+    x = (save or {}).get('x'); xp = x.get('xp') if isinstance(x, dict) else 0; xp = xp if isinstance(xp, (int, float)) and not isinstance(xp, bool) else 0; n = 1
+    while n < XP_MAX and xp >= n * XP_BASE + XP_STEP * (n + 1) * n / 2: n += 1
+    return n
+
+
+def seen(pid, save): return ['SET', 'a:' + pid, dump([int(now()), level(save)])]
+
+
+def old_names():
+    """Once: players from before names were unique get theirs written down, the oldest player first."""
+    if db(['GET', 'names:done'])[0]: return
+    cur, L = '0', []
+    while True:
+        cur, ks = db(['SCAN', cur, 'MATCH', 'u:*', 'COUNT', 500])[0]
+        if ks: L += [(u.get('at', 0), k[2:], u['name']) for k, u in zip(ks, map(load, db(['MGET', *ks])[0])) if u]
+        if str(cur) == '0': break
+    if L: db(*[['SET', name_key(n), p, 'NX'] for _, p, n in sorted(L)])
+    db(['SET', 'names:done', 1])
+
+
+def ideas(name):
+    """Names like the one that is taken, which are still free."""
+    L = [name[:12].strip() + str(n) for n in random.sample(range(10, 100), 6)]; return [n for n, p in zip(L, db(['MGET', *map(name_key, L)])[0]) if not p][:3]
+
+
+def taken(name): return Oops('taken', 'Somebody already has this name.', 409, ideas=ideas(name))
 
 
 def check_save(s):
@@ -96,35 +147,116 @@ def check_save(s):
 def op_ping(b, ip): db(['GET', 'ping']); return {}
 
 
+def op_name(b, ip):
+    """Asked while typing: is this name still free?"""
+    limit('look', ip, 600, 600); name = clean_name(b.get('name')); old_names(); p = db(['GET', name_key(name)])[0]
+    if p and p != b.get('id'): raise taken(name)
+    return {'name': name}
+
+
 def op_create(b, ip):
-    name, save = clean_name(b.get('name')), check_save(b.get('save')); limit('new', ip, 8, 3600)
+    name, save = clean_name(b.get('name')), check_save(b.get('save')); limit('new', ip, 60, 3600); old_names()          # many phones share one address at a mobile network, so not too strict
     for _ in range(6):
         pid, secret = code(6), code(16)
+        if db(['EXISTS', 'u:' + pid])[0]: continue
+        if not db(['SET', name_key(name), pid, 'NX'])[0]: raise taken(name)
         if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': int(now())}), 'NX'])[0]:
-            if save: save['uid'] = pid; db(['SET', 's:' + pid, dump(save)])
-            return {'id': pid, 'secret': secret, 'name': name}
+            if save: save['uid'] = pid
+            db(seen(pid, save), *([['SET', 's:' + pid, dump(save)]] if save else [])); return {'id': pid, 'secret': secret, 'name': name}
+        db(['DEL', name_key(name)])
     raise Oops('busy', 'Please try again.', 503)
 
 
 def op_login(b, ip):
-    limit('login', ip, 300, 600); u, save = who(b); return {'id': u['id'], 'name': u['name'], 'wins': int(db(['GET', 'w:' + u['id']])[0] or 0), 'save': save}
+    limit('login', ip, 300, 600); old_names(); u, save = who(b); p = u['id']
+    wins, asks, _, _, owner = db(['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'save': save}          # free: somebody else had this name first, so a new one costs nothing
 
 
 def op_save(b, ip):
     new = check_save(b.get('save')); u, old = who(b)
     if not new: raise Oops('save', 'This save looks broken.')
     if old and old['rev'] > new['rev']: return {'kept': False, 'save': old}          # another device is further, it wins
-    new['uid'] = u['id']; db(['SET', 's:' + u['id'], dump(new)]); return {'kept': True}
+    new['uid'] = u['id']; db(['SET', 's:' + u['id'], dump(new)], seen(u['id'], new)); return {'kept': True}
 
 
 def op_rename(b, ip):
-    name = clean_name(b.get('name')); u, _ = who(b); limit('name', u['id'], 5, 3600); pid = u.pop('id'); u['name'] = name; db(['SET', 'u:' + pid, dump(u)]); return {'name': name}
+    """A new name costs Gems, taken from the stored save. The User ID stays the same."""
+    name = clean_name(b.get('name')); u, save = who(b); pid = u.pop('id'); limit('name', pid, 10, 3600)
+    if name == u['name']: raise Oops('name', 'This is already your name.')
+    if not db(['SET', 'k:' + pid, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)          # one at a time, so nobody ends up with two names
+    old, new = name_key(u['name']), name_key(name); mine = db(['GET', old])[0] == pid; price = NAME_GEMS if mine else 0; w = (save or {}).get('w'); have = w.get('gems') if isinstance(w, dict) else 0
+    try:
+        if price and not (isinstance(have, int) and have >= price): raise Oops('gems', 'A new name costs %d Gems.' % price)
+        if not (new == old and mine) and not db(['SET', new, pid, 'NX'])[0]: raise taken(name)
+        u['name'] = name; todo = [['SET', 'u:' + pid, dump(u)]]
+        if price: w['gems'] = have - price; save['rev'] += 1; todo.append(['SET', 's:' + pid, dump(save)])
+        if mine and new != old: todo.append(['DEL', old])
+        db(*todo)
+    finally: db(['DEL', 'k:' + pid])
+    return {'name': name, 'price': price, 'rev': save['rev'] if save else 0}
 
 
 def op_delete(b, ip):
-    u, _ = who(b); p = u['id']; q = load(db(['GET', 'q'])[0]); db(['DEL', 'u:' + p, 's:' + p, 'w:' + p, 'm:' + p, 'g:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p])          # the last three are from the admin page, which is put away for now
+    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
+    db(*([['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
+
+
+# ---------- friends ----------
+def op_friends(b, ip):
+    """Friends, the players who ask to be one, and the ones still to answer."""
+    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); me, ids = u['id'], sorted({*F, *I, *O}); L = {}
+    if ids:
+        names, was, wins = db(['MGET', *['u:' + p for p in ids]], ['MGET', *['a:' + p for p in ids]], ['MGET', *['w:' + p for p in ids]])
+        for p, n, a, w in zip(ids, names, was, wins):
+            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None}          # only friends see when somebody last played
+        lost = [p for p in ids if p not in L]
+        if lost: db(*[['SREM', k + me, *lost] for k in ('f:', 'i:', 'o:')])
+    pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
+
+
+def other(b, me):
+    p = b.get('friend'); p = p.upper().strip().lstrip('#') if isinstance(p, str) else ''
+    if not is_id(p): raise Oops('friend', 'A User ID has 6 letters and numbers.')
+    if p == me: raise Oops('friend', 'This is your own User ID. Send it to a friend.')
+    return p
+
+
+def join_up(me, p):
+    n, m = db(['SCARD', 'f:' + me], ['SCARD', 'f:' + p])
+    if n >= FRIENDS: raise Oops('friend', 'You have %d friends, that is the most.' % FRIENDS)
+    if m >= FRIENDS: raise Oops('friend', 'This player has no room for more friends.')
+    db(['SADD', 'f:' + me, p], ['SADD', 'f:' + p, me], ['SREM', 'i:' + me, p], ['SREM', 'o:' + p, me], ['SREM', 'i:' + p, me], ['SREM', 'o:' + me, p])
+
+
+def op_befriend(b, ip):
+    """Ask somebody by User ID. When they have asked already, both are friends at once."""
+    u, = signed(b); me = u['id']; p = other(b, me); limit('ask', me, 40, 3600)
+    raw, friend, asked, sent, no, waiting, mine = db(['GET', 'u:' + p], ['SISMEMBER', 'f:' + me, p], ['SISMEMBER', 'i:' + me, p], ['SISMEMBER', 'o:' + me, p], ['EXISTS', 'z:%s:%s' % (p, me)], ['SCARD', 'i:' + p], ['SCARD', 'o:' + me])
+    if not raw: raise Oops('friend', 'Nobody has this User ID. Please check it.', 404)
+    name = load(raw)['name']
+    if friend: raise Oops('friend', name + ' is already your friend.')
+    if asked: join_up(me, p); return dict(op_friends(b, ip), now=True, name=name)
+    if sent: raise Oops('friend', 'You already asked ' + name + '.')
+    if no or waiting >= ASKS: raise Oops('friend', name + ' takes no friend requests right now.')
+    if mine >= ASKS: raise Oops('friend', 'You have many open requests. Take one back first.')
+    db(['SADD', 'i:' + p, me], ['SADD', 'o:' + me, p]); return dict(op_friends(b, ip), now=False, name=name)
+
+
+def op_accept(b, ip):
+    u, = signed(b); me = u['id']; p = other(b, me); asked, there = db(['SISMEMBER', 'i:' + me, p], ['EXISTS', 'u:' + p])
+    if asked and there: join_up(me, p)
+    return op_friends(b, ip)
+
+
+def op_unfriend(b, ip):
+    """Ends a friendship, says no to a request, or takes one back."""
+    u, = signed(b); me = u['id']; p = other(b, me); asked = db(['SREM', 'i:' + me, p], ['SREM', 'o:' + p, me], ['SREM', 'f:' + me, p], ['SREM', 'f:' + p, me], ['SREM', 'o:' + me, p], ['SREM', 'i:' + p, me])[0]
+    if asked: db(['SET', 'z:%s:%s' % (me, p), 1, 'EX', ASK_AGAIN])
+    return op_friends(b, ip)
 
 
 # ---------- online duels ----------
