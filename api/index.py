@@ -155,11 +155,16 @@ def op_name(b, ip):
 
 
 def op_create(b, ip):
+    """The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name."""
+    key = b.get('key'); key = key if isinstance(key, str) and re.fullmatch('[%s]{16}' % ABC, key) else None
     name, save = clean_name(b.get('name')), check_save(b.get('save')); limit('new', ip, 60, 3600); old_names()          # many phones share one address at a mobile network, so not too strict
     for _ in range(6):
-        pid, secret = code(6), code(16)
+        pid, secret = code(6), key or code(16)
         if db(['EXISTS', 'u:' + pid])[0]: continue
-        if not db(['SET', name_key(name), pid, 'NX'])[0]: raise taken(name)
+        if not db(['SET', name_key(name), pid, 'NX'])[0]:
+            p = db(['GET', name_key(name)])[0]; u = load(db(['GET', 'u:' + p])[0]) if key and p else None
+            if u and hmac.compare_digest(u['hash'], digest(key)): return {'id': p, 'secret': key, 'name': u['name']}
+            raise taken(name)
         if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': int(now())}), 'NX'])[0]:
             if save: save['uid'] = pid
             db(seen(pid, save), *([['SET', 's:' + pid, dump(save)]] if save else [])); return {'id': pid, 'secret': secret, 'name': name}
