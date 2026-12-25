@@ -1,12 +1,12 @@
 """SupEggs server: player IDs, friends, online saves and the referee for online duels.
 One address, POST /api, with {"op": "..."} and JSON back. It only uses Python's own library.
 Everything is kept in a Redis database (Upstash through Vercel). Without one it answers "off", and the game simply plays offline.
-No passwords, emails or real names: a player is a name nobody else has, a User ID that never changes, and a secret recovery code, of which only a hash is kept.
-What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent.
+No emails or real names: a player logs in with a name nobody else has and a password, of which only a slow, salted hash is kept.
+Inside, a player is a User ID that never changes. Players never see it. A logged in game holds a secret code of its own, and of that also only a hash is kept.
+What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent, b: the password, h: the codes of the other logged in devices.
 And n:<name> says which User ID has that name.
-A player can connect a Google account, to come back without the code. Only a hash of Google's account number is kept, never the email, name or picture:
-y:<hash> says which User ID it opens, j: which hash belongs to the player, and h: the hashes of the extra secret codes that coming back this way gives."""
-import base64, hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
+"""
+import hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
 from http.server import BaseHTTPRequestHandler
 
 ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'          # no 0, 1, I or O, they look alike
@@ -18,7 +18,7 @@ TURN, TURN_AWAY, SHOW = 40, 15, 6                 # seconds to choose a card, th
 DUEL_LIFE = 1800
 NAME_GEMS = 5                                     # price of a new name, the same as nameGems in js/config.js
 XP_BASE, XP_STEP, XP_MAX = 20, 10, 100            # the player's level, the same as player in js/config.js
-CODES = 5                                         # how many extra secret codes work at the same time, the oldest stops first
+CODES = 10                                        # how many devices stay logged in next to the first one, the oldest is logged out first
 FRIENDS, ASKS, ASK_AGAIN = 50, 30, 7 * 86400      # most friends, most open requests, and how long a declined player has to wait
 # rarity, HP, Attack, Defense, Speed. The same numbers as in js/characters.js, tools/check_server.py compares them
 CARDS = {
@@ -97,7 +97,7 @@ def clean_name(v):
 
 
 def fits(u, pid, secret):
-    """Does this secret code open this player? The first one always does, and so do the newest ones given out through Google."""
+    """Is this the code of a device that is logged in?"""
     if not u or not isinstance(secret, str) or not 0 < len(secret) <= 40: return False
     return hmac.compare_digest(u['hash'], digest(secret)) or digest(secret) in (db(['LRANGE', 'h:' + pid, 0, CODES - 1])[0] or [])
 
@@ -153,7 +153,7 @@ def check_save(s):
     return s
 
 
-def op_ping(b, ip): db(['GET', 'ping']); return {'google': google_id()}
+def op_ping(b, ip): db(['GET', 'ping']); return {}
 
 
 def op_name(b, ip):
@@ -166,17 +166,19 @@ def op_name(b, ip):
 def op_create(b, ip):
     """The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name."""
     key = b.get('key'); key = key if isinstance(key, str) and re.fullmatch('[%s]{16}' % ABC, key) else None
-    name, save = clean_name(b.get('name')), check_save(b.get('save')); limit('new', ip, 60, 3600); old_names()          # many phones share one address at a mobile network, so not too strict
+    name, save = clean_name(b.get('name')), check_save(b.get('save')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; limit('new', ip, 60, 3600); old_names(); v = scramble(v) if has else None          # many phones share one address at a mobile network, so not too strict
     for _ in range(6):
         pid, secret = code(6), key or code(16)
         if db(['EXISTS', 'u:' + pid])[0]: continue
         if not db(['SET', name_key(name), pid, 'NX'])[0]:
             p = db(['GET', name_key(name)])[0]; u = load(db(['GET', 'u:' + p])[0]) if key and p else None
-            if u and hmac.compare_digest(u['hash'], digest(key)): return {'id': p, 'secret': key, 'name': u['name']}
+            if u and hmac.compare_digest(u['hash'], digest(key)):
+                if has: db(['SET', 'b:' + p, v])
+                return {'id': p, 'secret': key, 'name': u['name'], 'pass': has}
             raise taken(name)
         if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': int(now())}), 'NX'])[0]:
             if save: save['uid'] = pid
-            db(seen(pid, save), *([['SET', 's:' + pid, dump(save)]] if save else [])); return {'id': pid, 'secret': secret, 'name': name}
+            db(seen(pid, save), *([['SET', 's:' + pid, dump(save)]] if save else []), *([['SET', 'b:' + pid, v]] if has else [])); return {'id': pid, 'secret': secret, 'name': name, 'pass': has}
         db(['DEL', name_key(name)])
     raise Oops('busy', 'Please try again.', 503)
 
@@ -187,8 +189,8 @@ def op_login(b, ip):
 
 def hello(u, save):
     """Everything the game wants to know when a player comes in."""
-    p = u['id']; google, wins, asks, _, _, owner = db(['EXISTS', 'j:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
-    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'google': bool(google), 'save': save}          # free: somebody else had this name first, so a new one costs nothing
+    p = u['id']; has, wins, asks, _, _, owner = db(['EXISTS', 'b:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save}          # free: somebody else had this name first, so a new one costs nothing
 
 
 def op_save(b, ip):
@@ -203,6 +205,7 @@ def op_rename(b, ip):
     name = clean_name(b.get('name')); u, save = who(b); pid = u.pop('id'); limit('name', pid, 10, 3600)
     if name == u['name']: raise Oops('name', 'This is already your name.')
     if not db(['SET', 'k:' + pid, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)          # one at a time, so nobody ends up with two names
+    u = load(db(['GET', 'u:' + pid])[0]) or u          # once more, now that nothing else changes it
     old, new = name_key(u['name']), name_key(name); mine = db(['GET', old])[0] == pid; price = NAME_GEMS if mine else 0; w = (save or {}).get('w'); have = w.get('gems') if isinstance(w, dict) else 0
     try:
         if price and not (isinstance(have, int) and have >= price): raise Oops('gems', 'A new name costs %d Gems.' % price)
@@ -216,70 +219,53 @@ def op_rename(b, ip):
 
 
 def op_delete(b, ip):
-    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q, google = db(['GET', key], ['GET', 'q'], ['GET', 'j:' + p]); q = load(q)
+    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
     db(*([['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'j:')] + ([key] if owner == p else []) + (['y:' + google] if google else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
 
 
-# ---------- coming back with Google ----------
-SHA256 = bytes.fromhex('3031300d060960864801650304020105000420')          # what stands before a SHA-256 hash in an RSA signature
-_keys, _asked = {}, 0
+# ---------- passwords ----------
+WEAK = ('password', 'passw0rd', 'iloveyou', 'qwertyui', 'qwerty', 'asdfghjk', '12345678', '87654321', 'abcdefgh', 'abcd1234', '11223344', 'supeggs')
 
 
-def google_id(): return (os.environ.get('GOOGLE_CLIENT_ID') or '').strip()          # not a secret. Without it the game does not show the Google button
+def clean_pass(v, name):
+    """Long enough, and not one of the first things somebody else would try."""
+    v = unicodedata.normalize('NFKC', v) if isinstance(v, str) else ''
+    if len(v) < 8: raise Oops('pass', 'Use at least 8 characters.')
+    if len(v) > 64: raise Oops('pass', 'Use at most 64 characters.')
+    low = v.casefold(); bare = low.rstrip('0123456789!.@#')
+    if len(set(low)) < 4 or low.startswith(WEAK) and len(low) < 12 or name_key(bare or low) == name_key(name): raise Oops('pass', 'This is too easy to guess. Try three words together.')
+    return v
 
 
-def google_key(kid):
-    """Google's public keys. They change every few days, so an unknown one is looked up again, but at most once a minute."""
-    global _keys, _asked
-    if (kid not in _keys or now() - _asked > 3600) and now() - _asked > 60:
-        with urllib.request.urlopen('https://www.googleapis.com/oauth2/v3/certs', timeout=8) as r: L = json.loads(r.read())['keys']
-        _keys, _asked = {k['kid']: tuple(int.from_bytes(unpack(k[x]), 'big') for x in 'ne') for k in L if k.get('kty') == 'RSA'}, now()
-    return _keys.get(kid)
+def scramble(v, salt=None):
+    """Slow on purpose, so a stolen database does not give the passwords away."""
+    salt = salt or secrets.token_bytes(16); return salt.hex() + '$' + hashlib.scrypt(v.encode(), salt=salt, n=2 ** 14, r=8, p=5, dklen=32).hex()
 
 
-def unpack(v): return base64.b64decode(v + '=' * (-len(v) % 4), altchars=b'-_', validate=True)
-
-
-def google_who(token):
-    """Checks that this note really was signed by Google, for this game and just now. Gives a hash of the account number, and nothing else is looked at."""
-    if not google_id(): raise Oops('off', 'Google is not switched on yet.', 503)
-    no = Oops('google', 'Google sign-in did not work. Please try again.', 401)
-    if not isinstance(token, str) or not 0 < len(token) <= 4000 or token.count('.') != 2: raise no
-    try:
-        head, body, sig = token.split('.'); h, c, sig = json.loads(unpack(head)), json.loads(unpack(body)), unpack(sig)
-        if not isinstance(h, dict) or not isinstance(c, dict) or h.get('alg') != 'RS256' or not isinstance(h.get('kid'), str): raise no
-    except ValueError: raise no
-    key = google_key(h['kid'])
-    if not key: raise no
-    n, e = key; size = (n.bit_length() + 7) // 8; end = SHA256 + hashlib.sha256((head + '.' + body).encode()).digest(); s = int.from_bytes(sig, 'big')
-    if len(sig) != size or s >= n or not hmac.compare_digest(pow(s, e, n).to_bytes(size, 'big'), b'\0\1' + b'\xff' * (size - len(end) - 3) + b'\0' + end): raise no
-    ends, sub = c.get('exp'), c.get('sub')
-    if c.get('aud') != google_id() or c.get('iss') not in ('accounts.google.com', 'https://accounts.google.com') or not isinstance(ends, (int, float)) or ends < now() or not isinstance(sub, str) or not sub: raise no
-    return digest('google:' + sub)
-
-
-def op_link(b, ip):
-    """Connects a Google account with the player. One account opens one game."""
-    u, old = signed(b, ('GET', 'j:')); p = u['id']; limit('google', ip, 60, 600); g = google_who(b.get('token'))
-    if not db(['SET', 'y:' + g, p, 'NX'])[0]:
-        q = db(['GET', 'y:' + g])[0]; other = load(db(['GET', 'u:' + str(q)])[0])
-        if q != p and other: raise Oops('linked', 'This Google account already opens the game of %s.' % other['name'], 409)
-        db(['SET', 'y:' + g, p])
-    db(['SET', 'j:' + p, g], *([['DEL', 'y:' + old]] if old and old != g else [])); return {'google': True}
-
-
-def op_unlink(b, ip):
-    u, g = signed(b, ('GET', 'j:')); db(['DEL', 'j:' + u['id']] + (['y:' + g] if g else [])); return {'google': False}
-
-
-def op_google(b, ip):
-    """Brings a game back without the code. The player gets a new secret code, and other phones stay logged in."""
-    limit('google', ip, 60, 600); g = google_who(b.get('token')); p = db(['GET', 'y:' + g])[0]; raw, save = db(['GET', 'u:' + p], ['GET', 's:' + p]) if p else (None, None); u = load(raw)
-    if not u: raise Oops('nobody', 'No game is connected to this Google account yet.', 404)
+def op_enter(b, ip):
+    """Log in with name and password. The game gets a code of its own to stay logged in with, the password itself is never kept."""
+    name, v = b.get('name'), b.get('password'); limit('enter', ip, 60, 600)
+    if not isinstance(name, str) or not isinstance(v, str) or not 0 < len(name) <= 40 or not 0 < len(v) <= 200: raise Oops('wrong', 'Type your ID name and your password.', 401)
+    old_names(); key = name_key(name); limit('pass', key, 20, 900); no = Oops('wrong', 'This name and password do not belong together.', 401)
+    p = db(['GET', key])[0]
+    if not p: raise no
+    raw, kept, save = db(['GET', 'u:' + p], ['GET', 'b:' + p], ['GET', 's:' + p]); u = load(raw)
+    if not u: raise no
+    if not kept: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
+    if not hmac.compare_digest(kept, scramble(unicodedata.normalize('NFKC', v), bytes.fromhex(kept.split('$')[0]))): raise no
     secret = code(16); db(['LPUSH', 'h:' + p, digest(secret)], ['LTRIM', 'h:' + p, 0, CODES - 1]); u['id'] = p; return dict(hello(u, load(save)), secret=secret)
+
+
+def op_password(b, ip):
+    """A new password. This device stays logged in, all the others have to log in again."""
+    u, = signed(b); p = u['id']; limit('newpass', p, 10, 3600); v = scramble(clean_pass(b.get('password'), u['name']))
+    if not db(['SET', 'k:' + p, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)
+    try: u = load(db(['GET', 'u:' + p])[0]); u['hash'] = digest(b['secret']); db(['SET', 'u:' + p, dump(u)], ['SET', 'b:' + p, v], ['DEL', 'h:' + p])
+    finally: db(['DEL', 'k:' + p])
+    return {'pass': True}
 
 
 # ---------- friends ----------
@@ -310,8 +296,13 @@ def join_up(me, p):
 
 
 def op_befriend(b, ip):
-    """Ask somebody by User ID. When they have asked already, both are friends at once."""
-    u, = signed(b); me = u['id']; p = other(b, me); limit('ask', me, 40, 3600)
+    """Ask somebody by name. When they have asked already, both are friends at once. Older games still send a User ID."""
+    u, = signed(b); me = u['id']; limit('ask', me, 40, 3600); n = b.get('name')
+    if isinstance(n, str):
+        p = db(['GET', name_key(n[:40])])[0]
+        if not p: raise Oops('friend', 'Nobody has this name. Please check it.', 404)
+        if p == me: raise Oops('friend', 'This is your own name. Ask a friend for theirs.')
+    else: p = other(b, me)
     raw, friend, asked, sent, no, waiting, mine = db(['GET', 'u:' + p], ['SISMEMBER', 'f:' + me, p], ['SISMEMBER', 'i:' + me, p], ['SISMEMBER', 'o:' + me, p], ['EXISTS', 'z:%s:%s' % (p, me)], ['SCARD', 'i:' + p], ['SCARD', 'o:' + me])
     if not raw: raise Oops('friend', 'Nobody has this User ID. Please check it.', 404)
     name = load(raw)['name']
