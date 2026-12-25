@@ -28,8 +28,9 @@ const AU = (() => {
         const d = noise.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
       } catch (e) { ctx = null; }
     }
-    if (ctx && ctx.state === 'suspended') ctx.resume().catch(() => {});
+    if (ctx && ctx.state !== 'running' && ctx.state !== 'closed') ctx.resume().catch(() => {});      // an iPhone also says 'interrupted', after a call for example
   }
+  const rest = () => { if (ctx && ctx.state === 'running') ctx.suspend().catch(() => {}); };
   function crackleBuf(sec) {
     const n = (ctx.sampleRate * sec) | 0, b = ctx.createBuffer(1, n, ctx.sampleRate), d = b.getChannelData(0); let e = 0;
     for (let i = 0; i < n; i++) { if (Math.random() < 0.0011) e = 0.4 + Math.random() * 0.6; e *= 0.9935; d[i] = (Math.random() * 2 - 1) * e * 1.9; }
@@ -48,7 +49,7 @@ const AU = (() => {
     o.connect(g); g.connect(master); env(g, t, 0.006, peak, dur); o.start(t); o.stop(t + dur + 0.05);
   }
   return {
-    unlock, get on() { return on; },
+    unlock, rest, ok, get on() { return on; },
     setOn(v) { on = v; if (ctx) master.gain.setTargetAtTime(v ? 0.85 : 0, ctx.currentTime, 0.02); if (!v) this.crinkle(0); },
     crinkle(level) {            // continuous foil crackle, level follows how fast the player drags
       if (!ok()) return;
@@ -1450,13 +1451,27 @@ $('#clkPlay').addEventListener('click', () => setTab('play'));
 $('#playGo').addEventListener('click', e => setTab(e.currentTarget.dataset.to));
 $('#goods').addEventListener('click', e => { const b = e.target.closest('[data-buy]'); if (b && !b.disabled) buyEgg(b.dataset.buy, b); });
 $('#album').addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) viewChar(b.dataset.c); const m = e.target.closest('[data-m]'); if (m) askMake(m.dataset.m); });
-let installEvt = null;
+/* installing: Android asks by itself, an iPhone has to be told where the button is */
+let installEvt = null; const UA = navigator.userAgent, IOS = /iPhone|iPad|iPod/.test(UA) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1), INSTALLED = navigator.standalone === true || matchMedia('(display-mode: standalone)').matches;
+if (!INSTALLED && (IOS || /Android/.test(UA))) $('#installBtn').hidden = false;
+function installHelp() {
+  const m = NET.me(), had = Object.keys(FOUND).length > 0;
+  // on an iPhone the game on the home screen keeps its own save, apart from the one in the browser. The ID carries it over
+  const move = !IOS ? '' : m ? '<p><b>First copy your secret code.</b> The new icon starts empty. Open it, choose “I already have an ID” and paste the code. Then your game is back.</p><button class="btn" type="button" id="inCode">Show my secret code</button>'
+    : had ? '<p><b>First make a player ID.</b> The new icon starts empty, and only an ID can bring your game along.</p><button class="btn" type="button" id="inNew">Make my ID</button>' : '';
+  openDlg('Install SupEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SupEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
+    ? '<li>Tap the <b>Share</b> button of your browser, the square with an arrow. If you cannot see it, tap the three dots first.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>'
+    : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + CFG.siteUrl.replace('https://', '') + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
+  onDlg('#dClose', () => dlg.close()); onDlg('#inCode', () => NET.showCode()); onDlg('#inNew', async () => { if (await NET.ready()) NET.askNew(false); else toast('No connection right now. Please try again.'); });
+}
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
-$('#installBtn').addEventListener('click', async () => { if (!installEvt) return; installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; });
+$('#installBtn').addEventListener('click', async () => { AU.unlock(); if (!installEvt) { if (!stopGame) installHelp(); return; } installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- input ---------- */
+['pointerup', 'touchend', 'click', 'keydown'].forEach(k => document.addEventListener(k, () => AU.unlock(), { capture: true, passive: true }));      // phones only allow sound once a finger is lifted
+document.addEventListener('visibilitychange', () => { if (document.hidden) AU.rest(); else if (AU.ok()) AU.unlock(); });      // silent in the background
 function onTap(x, y) { if (cafeOn()) cafeTap(x, y); else if (S.st === 'foil') pushPeel(0.1); else if (S.st === 'choc') startBite(x, y); else if (S.st === 'wait') pokeLocked(); }
 canvas.addEventListener('pointerdown', e => { AU.unlock(); S.drag = { x: e.clientX, y: e.clientY, moved: 0, t: performance.now() }; if (S.st === 'reveal') holdStart(e.clientX, e.clientY); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
 canvas.addEventListener('pointermove', e => { const d = S.drag; if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY; d.moved += Math.abs(dx) + Math.abs(dy); if (!cafeOn()) onDrag(dx, dy); });
@@ -1530,7 +1545,7 @@ if (DEV) $('#devPanel').hidden = false;
 if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
-bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.welcome(guideOn() && !Object.keys(FOUND).length); });
+bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.welcome(guideOn() && !Object.keys(FOUND).length); if ((INSTALLED || Object.keys(FOUND).length) && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); });      // asks the phone not to clear the save when space is low
 /* test hook, only with ?dev */
 if (DEV) window.__sup = { NET, addXp, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
