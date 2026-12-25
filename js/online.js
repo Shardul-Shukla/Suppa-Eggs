@@ -17,7 +17,7 @@ SUP.makeOnline = g => {
     catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.' }; return b;
   }
-  const ready = async ms => { if (up === null) { try { showNews((await call('ping', {}, ms || 5000)).news); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
+  const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
 
   /* ---------- the save on the server. game.js writes through ref as if it were any other store ---------- */
   async function push() {
@@ -28,7 +28,7 @@ SUP.makeOnline = g => {
   const snapOf = save => ({ exists: !!save, data: () => save });
   const ref = {
     async set() { const left = lastPush + GAP - Date.now(); if (left > 0 && !document.hidden) await Promise.race([wait(left), new Promise(r => { wake = r; })]); wake = null; await push(); },
-    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; if (r.name !== me.name || r.wins !== me.wins) { me.name = r.name; me.wins = r.wins; keep(); } fn(snapOf(r.save)); showNews(r.news); if (Array.isArray(r.gifts) && r.gifts.length) { box = r.gifts; openBox(); } }
+    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; if (r.name !== me.name || r.wins !== me.wins) { me.name = r.name; me.wins = r.wins; keep(); } fn(snapOf(r.save)); }
   };
   function gone(id) { if (!me || me.id !== id) return; me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This ID no longer exists. Your game stays on this device.'); }      // deleted from another device
   function connect() { STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
@@ -36,25 +36,6 @@ SUP.makeOnline = g => {
     if (document.hidden) { if (wake) wake(); return; }
     if (me && STORE.booted && Date.now() - lastLook > 30000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   });
-
-  /* ---------- presents and messages from Takku and Ary, sent from the admin page ---------- */
-  let box = null, boxT = 0;
-  function openBox() {                                   // waits for a quiet moment: no egg half open, no window in the way
-    clearTimeout(boxT); if (!box || !me) return; if (!g.free()) { boxT = setTimeout(openBox, 2500); return; }
-    const all = box.filter(p => p && typeof p.id === 'string'), list = all.filter(p => !g.has(p.id)); box = null; if (!list.length) { thanks(all); return; }
-    g.give(list); thanks(all); AU.reveal(3);
-    openDlg('A present for you', '<div class="win"><div class="wobble on-egg">' + g.egg + '</div><h3>' + (list.length > 1 ? list.length + ' presents' : 'A present') + ' for you!</h3>' + list.map(p => {
-      const eggs = g.rars.filter(r => p.eggs && p.eggs[r.id] > 0).map(r => '<span class="gf-it"><i>' + g.eggSvg(r.id) + '</i>' + (p.eggs[r.id] | 0) + ' ' + r.name + (p.eggs[r.id] > 1 ? ' eggs' : ' egg') + '</span>');
-      return '<div class="gf">' + (p.kaudi > 0 ? ['<span class="gf-it">' + (p.kaudi | 0).toLocaleString('en') + ' Kaudi</span>'] : []).concat(p.gems > 0 ? '<span class="gf-it">' + (p.gems | 0) + (p.gems > 1 ? ' Gems' : ' Gem') + '</span>' : [], eggs).join('') + '<p>' + (p.note ? esc(p.note) + '<br>' : '') + '<small>From ' + esc(p.by || 'Takku & Ary') + '</small></p></div>'; }).join('') +
-      (list.some(p => p.eggs && Object.keys(p.eggs).length) ? '<p>Your eggs are waiting in your bag.</p>' : '') + '<button class="btn primary" type="button" id="dClose">Thank you!</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
-  }
-  async function thanks(list) {                          // only when the save with the gifts is really on the server may they leave the box. If this fails they come again, and are recognised
-    const ids = list.map(p => p.id); try { await push(); if (ids.every(g.has)) await call('got', { ids: ids.slice(0, 60) }); } catch (_) {}
-  }
-  function showNews(n) {
-    const old = document.getElementById('news'); if (old) old.remove(); if (!n || typeof n.text !== 'string' || g.lsGet('supeggs.news') === n.id) return;
-    const d = document.createElement('div'), p = document.createElement('p'), b = document.createElement('button'); d.id = 'news'; d.className = 'news'; d.setAttribute('role', 'status'); p.textContent = n.text; b.className = 'btn quiet'; b.type = 'button'; b.textContent = 'Got it'; b.onclick = () => { g.lsSet('supeggs.news', n.id); d.remove(); }; d.append(p, b); document.querySelector('.wrap').prepend(d);
-  }
 
   /* ---------- making an ID, and bringing one back ---------- */
   const secretCode = () => me.id + '-' + four(me.secret);
