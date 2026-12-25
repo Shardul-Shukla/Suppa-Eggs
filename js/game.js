@@ -565,13 +565,13 @@ function levelUpShow() {                              // once the player is back
 }
 function openMe() {                                   // the player's own page
   const n = myLevel(), m = NET.me(), max = n >= PL.max;
-  openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? '<div class="fr-me"><span>User ID <b id="idCode">' + m.id + '</b></span><button class="btn quiet" type="button" id="meCopy">Copy</button></div>' + (m.free ? '<p class="sub me-free">Another player already had your name. You can pick a new one for free.</p>' : '') : '')
+  openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? (m.free ? '<p class="sub me-free">Another player already had your name. You can pick a new one for free.</p>' : '') : '')
     + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + (m ? '<small>Wins against players: ' + num(m.wins) + '</small>' : '') + '</div></div>'
     + (m ? '<div class="dlg-foot me-main"><button class="btn primary" type="button" id="meFr">Friends' + (m.asks ? ' <em class="badge">' + m.asks + '<span class="sr"> new requests</span></em>' : '') + '</button><button class="btn" type="button" id="meName">Change name ' + (m.free ? '' : gems(CFG.nameGems)) + '</button></div>' : '')
     + '<ul class="road">' + PARTS.map(p => { const on = isOpen(p[0]); return '<li class="' + (on ? 'on' : '') + '"><i>' + (on ? '✓' : LOCK) + '</i><span><b>' + p[1] + '</b><small>' + p[2] + '</small></span><em>' + (on ? 'Open' : 'Level ' + PL.unlock[p[0]]) + '</em></li>'; }).join('') + '</ul>'
-    + (m ? '<div class="dlg-foot me-foot"><button class="btn" type="button" id="meCode">Secret code</button><button class="btn" type="button" id="meG" hidden>' + (m.google ? 'Google connected' : 'Connect Google') + '</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meOut">Log out</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
+    + (m ? '<div class="dlg-foot me-foot"><button class="btn' + (m.pass === false ? ' primary' : '') + '" type="button" id="mePass">' + (m.pass === false ? 'Choose a password' : 'Change password') + '</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meOut">Log out</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
       : '<p class="sub" id="meWhy">With an ID your game is also saved online, and you can add friends and duel them.</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>') + '<p class="sub me-priv"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>');
-  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#meCode', () => NET.showCode()); onDlg('#meName', NET.askRename); onDlg('#meFr', NET.friends); onDlg('#meCopy', e => NET.copy(m.id, e.currentTarget)); onDlg('#meDel', NET.askDelete); onDlg('#meOut', NET.askOut); const gb = onDlg('#meG', () => NET.askGoogle()); if (gb) NET.googleOn().then(on => { gb.hidden = !on; });
+  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#mePass', () => NET.askPass()); onDlg('#meName', NET.askRename); onDlg('#meFr', NET.friends); onDlg('#meDel', NET.askDelete); onDlg('#meOut', NET.askOut);
   const sure = fn => async () => { if (await NET.ready()) fn(); else if (dlgB.querySelector('#meWhy')) $('#meWhy').textContent = 'Online play cannot be reached right now. Please try again later. Your game is safe on this device.'; else toast('No connection right now'); }; onDlg('#meNew', sure(() => NET.askNew(false))); onDlg('#meOld', sure(() => NET.askOld())); dlg.scrollTop = 0;
 }
 
@@ -693,7 +693,7 @@ function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
   el.textContent = STORE.cloud && STORE.canWrite
     ? (!STORE.synced ? 'Waiting for the online save to answer. Until then, progress is kept on this device.'
-      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Progress is saved online with your ID, so your secret code brings it back on any phone.')
+      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Progress is saved online with your ID, so your ID name and password bring it back on any phone.')
     : STORE.lsOk ? 'Progress is saved on this device.' : 'This browser is blocking saving, so your progress will be lost when you close the page.';
 }
 function saveProgress() {                             // called when something really changed, never on load and never from a timer
@@ -1458,12 +1458,12 @@ if (!INSTALLED && (IOS || /Android/.test(UA))) $('#installBtn').hidden = false;
 function installHelp() {
   const m = NET.me(), had = Object.keys(FOUND).length > 0;
   // on an iPhone the game on the home screen keeps its own save, apart from the one in the browser. The ID carries it over
-  const move = !IOS ? '' : m ? '<p><b>First copy your secret code.</b> The new icon starts empty. Open it, choose “I already have an ID” and paste the code. Then your game is back.</p><button class="btn" type="button" id="inCode">Show my secret code</button>'
+  const move = !IOS ? '' : m ? '<p>The new icon starts empty. Open it, choose <b>I already have an ID</b> and log in as <b>' + NET.esc(m.name) + '</b> with your password. Then your game is back.</p>' + (m.pass === true ? '' : '<button class="btn" type="button" id="inPass">First choose a password</button>')
     : had ? '<p><b>First make a player ID.</b> The new icon starts empty, and only an ID can bring your game along.</p><button class="btn" type="button" id="inNew">Make my ID</button>' : '';
   openDlg('Install SupEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SupEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
     ? '<li>Tap the <b>Share</b> button of your browser, the square with an arrow. If you cannot see it, tap the three dots first.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>'
     : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + CFG.siteUrl.replace('https://', '') + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
-  onDlg('#dClose', () => dlg.close()); onDlg('#inCode', () => NET.showCode()); onDlg('#inNew', async () => { if (await NET.ready()) NET.askNew(false); else toast('No connection right now. Please try again.'); });
+  onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp)); onDlg('#inNew', async () => { if (await NET.ready()) NET.askNew(false); else toast('No connection right now. Please try again.'); });
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
@@ -1515,7 +1515,7 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, toast, dlg, openDlg, onDlg, endGame, docNow, clean, handleRemote, saveProgress, takeSave, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
-  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.asks > 0 || m.free); b.classList.toggle('news', on); b.title = !on ? '' : m.asks ? 'You have a friend request' : 'You can pick a new name'; },
+  onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.asks > 0 || m.free || m.pass === false); b.classList.toggle('news', on); b.title = !on ? '' : m.asks ? 'You have a friend request' : m.free ? 'You can pick a new name' : 'Choose a password'; },
   startOver: () => { Object.assign(STORE, { cloud: false, ref: null, uid: null, pending: null, dirty: false, rev: 0 }); freshState(); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
   hold: v => { dlgHold = v; }, nameGems: CFG.nameGems, gems: () => W.gems, gemTag: gems, paid: (n, rev) => { adoptPending(false); W.gems = Math.max(0, W.gems - n); STORE.rev = Math.max(STORE.rev, rev); saveProgress(); afterChange(); } });
 
