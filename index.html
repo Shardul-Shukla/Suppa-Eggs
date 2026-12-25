@@ -6,6 +6,11 @@
 <title>SupEggs</title>
 <meta name="description" content="Peel the foil, bite the chocolate, meet who is inside.">
 <meta name="theme-color" content="#4A261A">
+<meta name="format-detection" content="telephone=no">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SupEggs">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="icons/icon-192.png">
 <link rel="apple-touch-icon" href="icons/maskable-512.png">
@@ -23,7 +28,7 @@
       <span class="purse" id="purseK"></span>
       <span class="purse" id="purseG"></span>
       <button class="btn quiet" id="skipBtn2" type="button" hidden>Skip intro</button>
-      <button class="btn quiet" id="installBtn" type="button" hidden>Install</button>
+      <button class="btn quiet" id="installBtn" type="button" aria-label="Install" title="Install" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M7.500 10l4.500 4.500 4.500-4.500M5 19.500h14"/></svg><span>Install</span></button>
       <button class="btn quiet icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sound" title="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/><g id="sndOn"><path d="M15.500 9.500a4 4 0 0 1 0 5M18 7a7.500 7.500 0 0 1 0 10"/></g><g id="sndOff" hidden><path d="M16 9.500l5 5M21 9.500l-5 5"/></g></svg></button>
     </div>
   </header>
