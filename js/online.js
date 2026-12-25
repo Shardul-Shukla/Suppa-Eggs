@@ -9,7 +9,7 @@ const four = s => s.replace(/(.{4})(?=.)/g, '$1-');
 SUP.makeOnline = g => {
   const { STORE, openDlg, onDlg, dlg, AU, toast } = g, q = s => dlg.querySelector(s);
   let me = null, up = null, lastPush = 0, wake = null, lastLook = 0, paying = false;            // me: { id, secret, name, wins, asks: friend requests waiting, free: the name was taken, a new one costs nothing }, up: does the server answer
-  try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free }; } catch (_) {}
+  try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, google: !!v.google }; } catch (_) {}
   const keep = () => g.lsSet(KEY, JSON.stringify(me));
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
@@ -17,7 +17,8 @@ SUP.makeOnline = g => {
     catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.', ideas: (b && b.ideas) || [] }; return b;
   }
-  const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
+  let gid = null, gsi = null;                            // gid: the game's name at Google, from the server. Empty: the Google button is not switched on
+  const ready = async ms => { if (up === null) { try { gid = (await call('ping', {}, ms || 5000)).google || ''; up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
 
   /* ---------- the save on the server. game.js writes through ref as if it were any other store ---------- */
   async function push() {
@@ -28,17 +29,40 @@ SUP.makeOnline = g => {
   const snapOf = save => ({ exists: !!save, data: () => save });
   const ref = {
     async set() { const left = lastPush + GAP - Date.now(); if (left > 0 && !document.hidden) await Promise.race([wait(left), new Promise(r => { wake = r; })]); wake = null; await push(); },
-    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free }); keep(); g.changed(); if (!paying) fn(snapOf(r.save)); }
+    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, google: !!r.google }); keep(); g.changed(); if (!paying) fn(snapOf(r.save)); }
   };
-  function gone(id) { if (!me || me.id !== id) return; me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This ID no longer exists. Your game stays on this device.'); }      // deleted from another device
+  function gone(id) { if (!me || me.id !== id) return; me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or its secret code stopped working
   function connect() { STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (wake) wake(); return; }
     if (me && STORE.booted && Date.now() - lastLook > 30000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   });
 
+  /* ---------- Google: only to come back without the secret code. Nothing of Google is loaded before a player opens one of these screens ---------- */
+  async function googleOn() { if (gid === null) { try { gid = (await call('ping')).google || ''; } catch (_) {} } return !!gid; }
+  const loadGoogle = () => gsi || (gsi = new Promise((ok, no) => { if (window.google && google.accounts) { ok(); return; } const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true; s.onload = ok; s.onerror = () => { gsi = null; s.remove(); no(); }; document.head.append(s); }));
+  async function googleButton(box, done) {               // Google draws the button itself. done gets a note signed by Google, which the server checks
+    if (!box || !(await googleOn()) || !box.isConnected) return; box.hidden = false; const b = box.querySelector('.g-btn'); b.textContent = 'Loading Google…';
+    try { await loadGoogle(); if (!box.isConnected) return; b.textContent = ''; google.accounts.id.initialize({ client_id: gid, ux_mode: 'popup', auto_select: false, callback: r => { if (box.isConnected && r && r.credential) done(r.credential); } }); google.accounts.id.renderButton(b, { type: 'standard', theme: 'outline', size: 'large', shape: 'pill', text: 'continue_with', locale: 'en', width: 260 }); }
+    catch (_) { if (box.isConnected) b.textContent = 'Google cannot be reached right now.'; }
+  }
+  function askGoogle(back) {                             // connect, or disconnect
+    const on = me.google, home = back || (() => g.openMe());
+    openDlg('Google', '<div class="win"><h3>' + (on ? 'Google is connected' : 'Connect Google') + '</h3><p>' + (on ? 'Forgot your secret code? Tap <b>I already have an ID</b>, then <b>Continue with Google</b>, and your game comes back.' : 'Then you can bring your game back with your Google account, even when you forget your secret code.') + '</p>' + (on ? '' : '<div class="g-box" id="idGoogle" hidden><div class="g-btn"></div></div>') + '<p class="id-say" id="idSay" role="status"></p><p class="sub">We do not keep your email, name or picture. <a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p><div class="dlg-foot">' + (on ? '<button class="btn quiet" type="button" id="gOff">Disconnect</button>' : '') + '<button class="btn' + (on ? ' primary' : '') + '" type="button" id="dClose">Back</button></div></div>');
+    onDlg('#dClose', home).focus(); const box = q('#idGoogle');
+    const set = async (op, data, text) => { const id = me.id; try { const r = await call(op, data); if (!me || me.id !== id) return; me.google = r.google; keep(); toast(text); if (r.google) AU.reveal(2); return true; } catch (x) { if (x.code === 'auth') { dlg.close(); gone(id); } else { fail(x); AU.bad(); } return false; } };
+    if (box) googleButton(box, async token => { if (box.classList.contains('busy')) return; box.classList.add('busy'); q('#idSay').className = 'id-say'; q('#idSay').textContent = 'Connecting…'; const ok = await set('link', { token }, 'Google is connected'); if (!box.isConnected) return; box.classList.remove('busy'); if (ok) askGoogle(back); });
+    onDlg('#gOff', async e => { const b = e.currentTarget; if (!b.classList.contains('sure')) { b.classList.add('sure'); b.textContent = 'Sure?'; return; } busy(b, true); const ok = await set('unlink', {}, 'Google is disconnected'); if (!b.isConnected) return; if (ok) askGoogle(back); else busy(b, false); });
+  }
+
   /* ---------- making an ID, and bringing one back ---------- */
   const secretCode = () => me.id + '-' + four(me.secret);
+  // straight into the app, not through a WhatsApp web address, so the code never stands in a link that a server sees
+  const waBtn = () => '<a class="btn" id="idWa" href="whatsapp://send?text=' + encodeURIComponent('My SupEggs secret code: ' + secretCode() + '\nOnly for me, never forward it. To bring my game back: open ' + g.siteUrl + ', tap "I already have an ID" and type the code.') + '">Send to my WhatsApp</a>';
+  function onWa() {                                      // nobody tells the page when there is no WhatsApp, so look if another app came to the front
+    onDlg('#idWa', () => { const s = q('#idSay'); let left = false; const f = () => { left = true; }; addEventListener('blur', f); document.addEventListener('visibilitychange', f); s.className = 'id-say'; s.textContent = 'Send it to your own chat only.';
+      setTimeout(() => { removeEventListener('blur', f); document.removeEventListener('visibilitychange', f); if (!left && s.isConnected) s.textContent = 'WhatsApp did not open? Copy the code instead.'; }, 3000); });
+  }
   function fail(e) {
     const s = q('#idSay'); if (s) { s.textContent = e.text || 'Something went wrong. Please try again.'; s.className = 'id-say bad'; }
     const n = q('#idIdeas'); if (n) { n.textContent = ''; (e.ideas || []).forEach(v => { const b = document.createElement('button'); b.type = 'button'; b.className = 'btn quiet'; b.textContent = v; b.onclick = () => { q('#idName').value = v; q('#idName').dispatchEvent(new Event('input')); }; n.append(b); }); }
@@ -60,26 +84,32 @@ SUP.makeOnline = g => {
     g.hold(!!must); g.onClose(then); onDlg('#dClose', () => dlg.close()); onDlg('#idLater', () => dlg.close()); onDlg('#idOld', () => askOld(then, must ? () => askNew(first, then, must) : null)); watchName(); q('#idName').focus();
     q('#idForm').addEventListener('submit', async e => {
       e.preventDefault(); const b = q('#idGo'); if (b.disabled) return; busy(b, true); AU.unlock();
-      try { const r = await call('create', { name: q('#idName').value, key: newKey(), save: g.docNow() }); g.lsSet(NEWKEY, ''); me = { id: r.id, secret: r.secret, name: r.name, wins: 0, asks: 0, free: false }; up = true; connect(); g.saveProgress(); AU.reveal(3); showCode(true, then); } catch (x) { busy(b, false); fail(x); AU.bad(); }
+      try { const r = await call('create', { name: q('#idName').value, key: newKey(), save: g.docNow() }); g.lsSet(NEWKEY, ''); me = { id: r.id, secret: r.secret, name: r.name, wins: 0, asks: 0, free: false, google: false }; up = true; connect(); g.saveProgress(); AU.reveal(3); showCode(true, then); } catch (x) { busy(b, false); fail(x); AU.bad(); }
     });
   }
   function showCode(fresh, then) {
-    g.hold(false); openDlg('Your secret code', '<div class="win"><h3>' + (fresh ? 'Hello, ' + esc(me.name) + '!' : 'Your secret code') + '</h3><p>Your User ID is <b>' + me.id + '</b>. Give it to friends, so they can add you.</p><p class="id-code" id="idCode">' + secretCode() + '</p><p>This is your <b>secret code</b>. It brings your game back on a new phone. Save it, and never show it to anyone. We cannot send it to you again.</p><div class="dlg-foot"><button class="btn" type="button" id="idCopy">Copy code</button><button class="btn primary" type="button" id="dClose">' + (fresh && then ? "Let's go" : 'Done') + '</button></div></div>');
-    if (then) g.onClose(then); onDlg('#dClose', () => dlg.close()).focus(); onDlg('#idCopy', e => copy(secretCode(), e.currentTarget));
+    g.hold(false); openDlg('Your secret code', '<div class="win"><h3>' + (fresh ? 'Hello, ' + esc(me.name) + '!' : 'Your secret code') + '</h3><p>Your User ID is <b>' + me.id + '</b>. Give it to friends, so they can add you.</p><p class="id-code" id="idCode">' + secretCode() + '</p><p>This is your <b>secret code</b>. It brings your game back on a new phone. Save it, and never show it to anyone.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idCopy">Copy code</button>' + waBtn() + '<button class="btn" type="button" id="idG" hidden>' + (me.google ? 'Google connected' : 'Connect Google') + '</button><button class="btn primary" type="button" id="dClose">' + (fresh && then ? "Let's go" : 'Done') + '</button></div></div>');
+    if (then) g.onClose(then); onDlg('#dClose', () => dlg.close()).focus(); onDlg('#idCopy', e => copy(secretCode(), e.currentTarget)); onWa();
+    const b = onDlg('#idG', () => askGoogle(() => showCode(fresh, then))); googleOn().then(on => { b.hidden = !on; });
   }
   async function copy(text, b) {
     try { await navigator.clipboard.writeText(text); b.textContent = 'Copied'; } catch (_) { const s = getSelection(), r = document.createRange(), el = q('#idCode'); if (el) { r.selectNodeContents(el); s.removeAllRanges(); s.addRange(r); } b.textContent = 'Now copy the marked text'; }
   }
   function askOld(then, back) {
-    const has = g.progress(); openDlg('Bring back your game', '<form class="win id-form" id="idForm"><h3>Bring back your game</h3><p>Type the secret code you saved when you made your ID.</p><label class="id-name" for="idBack">Secret code<input id="idBack" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXXX-XXXX-XXXX-XXXX-XXXX"></label><p class="id-say" id="idSay" role="status">' + (has && !me ? 'Careful: it replaces the game on this device, which has no ID yet.' : '') + '</p><button class="btn primary" type="submit" id="idGo">Bring it back</button><button class="btn quiet" type="button" id="dClose">' + (back ? 'Back' : 'Close') + '</button></form>');
-    if (then) g.onClose(then); onDlg('#dClose', () => (back ? back() : dlg.close())); q('#idBack').focus();
-    q('#idForm').addEventListener('submit', async e => {
-      e.preventDefault(); const b = q('#idGo'), v = q('#idBack').value.toUpperCase().replace(ABC, ''); if (b.disabled) return; if (v.length !== 22) { fail({ text: 'The code has 22 letters and numbers. This one has ' + v.length + '.' }); AU.bad(); return; } busy(b, true);
-      const was = me; try {
+    const has = g.progress(); openDlg('Bring back your game', '<form class="win id-form" id="idForm"><h3>Bring back your game</h3><p>Type the secret code you saved when you made your ID.</p><label class="id-name" for="idBack">Secret code<input id="idBack" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="XXXXXX-XXXX-XXXX-XXXX-XXXX"></label><p class="id-say" id="idSay" role="status">' + (has && !me ? 'Careful: it replaces the game on this device, which has no ID yet.' : '') + '</p><button class="btn primary" type="submit" id="idGo">Bring it back</button><div class="g-box" id="idGoogle" hidden><p><b>Forgot your code?</b> If you connected Google before:</p><div class="g-btn"></div></div><button class="btn quiet" type="button" id="dClose">' + (back ? 'Back' : 'Close') + '</button></form>');
+    const box = q('#idGoogle'), go = q('#idGo');
+    async function enter(get) {                          // get: asks the server, with the code or with Google
+      if (go.disabled) return; busy(go, true); box.classList.add('busy'); const was = me; try {
         if (me && STORE.dirty) await push();
-        const id = v.slice(0, 6), secret = v.slice(6), r = await call('login', { id, secret }), save = r.save && g.clean(r.save); if (r.save && !save) throw { text: 'This save could not be read.' };
-        me = { id, secret, name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free }; up = true; g.hold(false); connect(); if (save) g.takeSave(save); else g.saveProgress(); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!');
-      } catch (x) { me = was; busy(b, false); fail(x); AU.bad(); }
+        const r = await get(), save = r.save && g.clean(r.save); if (r.save && !save) throw { text: 'This save could not be read.' };
+        me = { id: r.id, secret: r.secret, name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, google: !!r.google }; up = true; g.hold(false); connect(); if (save) g.takeSave(save); else g.saveProgress(); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!');
+      } catch (x) { me = was; busy(go, false); box.classList.remove('busy'); fail(x); AU.bad(); }
+    }
+    googleButton(box, token => enter(() => call('google', { token })));
+    if (then) g.onClose(then); onDlg('#dClose', () => (back ? back() : dlg.close())); q('#idBack').focus();
+    q('#idForm').addEventListener('submit', e => {
+      e.preventDefault(); const v = q('#idBack').value.toUpperCase().replace(ABC, ''); if (go.disabled) return; if (v.length !== 22) { fail({ text: 'The code has 22 letters and numbers. This one has ' + v.length + '.' }); AU.bad(); return; }
+      const id = v.slice(0, 6), secret = v.slice(6); enter(async () => Object.assign(await call('login', { id, secret }), { id, secret }));
     });
   }
   function askRename() {
@@ -93,13 +123,13 @@ SUP.makeOnline = g => {
     });
   }
   function askOut() {                                    // the game stays online with the ID, this device starts again empty
-    openDlg('Log out', '<div class="win"><h3>Log out?</h3><p>Your game stays saved online. To come back you need your <b>secret code</b>, so save it first.</p><p class="id-code" id="idCode">' + secretCode() + '</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idCopy">Copy code</button><button class="btn" type="button" id="idOut">Log out</button><button class="btn primary" type="button" id="dClose">Stay</button></div></div>');
-    onDlg('#dClose', () => g.openMe()).focus(); onDlg('#idCopy', e => copy(secretCode(), e.currentTarget));
+    openDlg('Log out', '<div class="win"><h3>Log out?</h3><p>Your game stays saved online. To come back you need your <b>secret code</b>' + (me.google ? ' or your <b>Google account</b>.' : ', so save it first.') + '</p><p class="id-code" id="idCode">' + secretCode() + '</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idCopy">Copy code</button>' + waBtn() + '<button class="btn" type="button" id="idOut">Log out</button><button class="btn primary" type="button" id="dClose">Stay</button></div></div>');
+    onDlg('#dClose', () => g.openMe()).focus(); onDlg('#idCopy', e => copy(secretCode(), e.currentTarget)); onWa();
     onDlg('#idOut', async e => { const b = e.currentTarget; busy(b, true); try { await push(); } catch (x) { if (b.isConnected) { busy(b, false); fail({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); AU.bad(); } return; }
       if (!me || !b.isConnected) return; me = null; g.lsSet(KEY, ''); g.lsSet(ASKED, ''); g.startOver(); });
   }
   function askDelete() {
-    openDlg('Delete my ID', '<div class="win"><h3>Delete your ID?</h3><p>Your ID, friends and online save are deleted for good, and the secret code stops working. Your name is free again, so another player can take it. The game on this device stays.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idDel">Delete for good</button><button class="btn primary" type="button" id="dClose">Keep it</button></div></div>'); onDlg('#dClose', () => g.openMe()).focus();
+    openDlg('Delete my ID', '<div class="win"><h3>Delete your ID?</h3><p>Your ID, friends, online save and Google connection are deleted for good, and the secret code stops working. Your name is free again, so another player can take it. The game on this device stays.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idDel">Delete for good</button><button class="btn primary" type="button" id="dClose">Keep it</button></div></div>'); onDlg('#dClose', () => g.openMe()).focus();
     onDlg('#idDel', async e => { const b = e.currentTarget; busy(b, true); try { await call('delete'); me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.lsSet(ASKED, g.today()); g.saveProgress(); g.changed(); dlg.close(); toast('Your ID was deleted'); } catch (x) { busy(b, false); fail(x); AU.bad(); } });
   }
   async function welcome(isNew) {                         // a new player makes an ID before the first egg. Everybody else without one is asked at the start, when the server answers
@@ -163,6 +193,6 @@ SUP.makeOnline = g => {
     }
   }
 
-  return { me: () => me, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, showCode, friends, copy, lobby, esc, call };
+  return { me: () => me, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, askGoogle, googleOn, showCode, friends, copy, lobby, esc, call };
 };
 })();

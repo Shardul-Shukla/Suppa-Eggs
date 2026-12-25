@@ -3,8 +3,10 @@ One address, POST /api, with {"op": "..."} and JSON back. It only uses Python's 
 Everything is kept in a Redis database (Upstash through Vercel). Without one it answers "off", and the game simply plays offline.
 No passwords, emails or real names: a player is a name nobody else has, a User ID that never changes, and a secret recovery code, of which only a hash is kept.
 What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent.
-And n:<name> says which User ID has that name."""
-import hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
+And n:<name> says which User ID has that name.
+A player can connect a Google account, to come back without the code. Only a hash of Google's account number is kept, never the email, name or picture:
+y:<hash> says which User ID it opens, j: which hash belongs to the player, and h: the hashes of the extra secret codes that coming back this way gives."""
+import base64, hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
 from http.server import BaseHTTPRequestHandler
 
 ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'          # no 0, 1, I or O, they look alike
@@ -16,6 +18,7 @@ TURN, TURN_AWAY, SHOW = 40, 15, 6                 # seconds to choose a card, th
 DUEL_LIFE = 1800
 NAME_GEMS = 5                                     # price of a new name, the same as nameGems in js/config.js
 XP_BASE, XP_STEP, XP_MAX = 20, 10, 100            # the player's level, the same as player in js/config.js
+CODES = 5                                         # how many extra secret codes work at the same time, the oldest stops first
 FRIENDS, ASKS, ASK_AGAIN = 50, 30, 7 * 86400      # most friends, most open requests, and how long a declined player has to wait
 # rarity, HP, Attack, Defense, Speed. The same numbers as in js/characters.js, tools/check_server.py compares them
 CARDS = {
@@ -93,12 +96,18 @@ def clean_name(v):
     return v
 
 
+def fits(u, pid, secret):
+    """Does this secret code open this player? The first one always does, and so do the newest ones given out through Google."""
+    if not u or not isinstance(secret, str) or not 0 < len(secret) <= 40: return False
+    return hmac.compare_digest(u['hash'], digest(secret)) or digest(secret) in (db(['LRANGE', 'h:' + pid, 0, CODES - 1])[0] or [])
+
+
 def signed(b, *more):
     """The signed in player, and the answers to any more questions for the database, asked in the same go."""
     pid, secret = b.get('id'), b.get('secret')
-    if not is_id(pid) or not isinstance(secret, str) or len(secret) > 40: raise Oops('auth', 'This ID and code do not belong together.', 401)
+    if not is_id(pid): raise Oops('auth', 'This ID and code do not belong together.', 401)
     raw, *rest = db(['GET', 'u:' + pid], *[[c, k + pid] for c, k in more]); u = load(raw)
-    if not u or not hmac.compare_digest(u['hash'], digest(secret)): raise Oops('auth', 'This ID and code do not belong together.', 401)
+    if not fits(u, pid, secret): raise Oops('auth', 'This ID and code do not belong together.', 401)
     u['id'] = pid; return [u] + rest
 
 
@@ -144,7 +153,7 @@ def check_save(s):
     return s
 
 
-def op_ping(b, ip): db(['GET', 'ping']); return {}
+def op_ping(b, ip): db(['GET', 'ping']); return {'google': google_id()}
 
 
 def op_name(b, ip):
@@ -173,9 +182,13 @@ def op_create(b, ip):
 
 
 def op_login(b, ip):
-    limit('login', ip, 300, 600); old_names(); u, save = who(b); p = u['id']
-    wins, asks, _, _, owner = db(['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
-    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'save': save}          # free: somebody else had this name first, so a new one costs nothing
+    limit('login', ip, 300, 600); old_names(); return hello(*who(b))
+
+
+def hello(u, save):
+    """Everything the game wants to know when a player comes in."""
+    p = u['id']; google, wins, asks, _, _, owner = db(['EXISTS', 'j:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'google': bool(google), 'save': save}          # free: somebody else had this name first, so a new one costs nothing
 
 
 def op_save(b, ip):
@@ -203,11 +216,70 @@ def op_rename(b, ip):
 
 
 def op_delete(b, ip):
-    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
+    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q, google = db(['GET', key], ['GET', 'q'], ['GET', 'j:' + p]); q = load(q)
     db(*([['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'j:')] + ([key] if owner == p else []) + (['y:' + google] if google else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
+
+
+# ---------- coming back with Google ----------
+SHA256 = bytes.fromhex('3031300d060960864801650304020105000420')          # what stands before a SHA-256 hash in an RSA signature
+_keys, _asked = {}, 0
+
+
+def google_id(): return (os.environ.get('GOOGLE_CLIENT_ID') or '').strip()          # not a secret. Without it the game does not show the Google button
+
+
+def google_key(kid):
+    """Google's public keys. They change every few days, so an unknown one is looked up again, but at most once a minute."""
+    global _keys, _asked
+    if (kid not in _keys or now() - _asked > 3600) and now() - _asked > 60:
+        with urllib.request.urlopen('https://www.googleapis.com/oauth2/v3/certs', timeout=8) as r: L = json.loads(r.read())['keys']
+        _keys, _asked = {k['kid']: tuple(int.from_bytes(unpack(k[x]), 'big') for x in 'ne') for k in L if k.get('kty') == 'RSA'}, now()
+    return _keys.get(kid)
+
+
+def unpack(v): return base64.b64decode(v + '=' * (-len(v) % 4), altchars=b'-_', validate=True)
+
+
+def google_who(token):
+    """Checks that this note really was signed by Google, for this game and just now. Gives a hash of the account number, and nothing else is looked at."""
+    if not google_id(): raise Oops('off', 'Google is not switched on yet.', 503)
+    no = Oops('google', 'Google sign-in did not work. Please try again.', 401)
+    if not isinstance(token, str) or not 0 < len(token) <= 4000 or token.count('.') != 2: raise no
+    try:
+        head, body, sig = token.split('.'); h, c, sig = json.loads(unpack(head)), json.loads(unpack(body)), unpack(sig)
+        if not isinstance(h, dict) or not isinstance(c, dict) or h.get('alg') != 'RS256' or not isinstance(h.get('kid'), str): raise no
+    except ValueError: raise no
+    key = google_key(h['kid'])
+    if not key: raise no
+    n, e = key; size = (n.bit_length() + 7) // 8; end = SHA256 + hashlib.sha256((head + '.' + body).encode()).digest(); s = int.from_bytes(sig, 'big')
+    if len(sig) != size or s >= n or not hmac.compare_digest(pow(s, e, n).to_bytes(size, 'big'), b'\0\1' + b'\xff' * (size - len(end) - 3) + b'\0' + end): raise no
+    ends, sub = c.get('exp'), c.get('sub')
+    if c.get('aud') != google_id() or c.get('iss') not in ('accounts.google.com', 'https://accounts.google.com') or not isinstance(ends, (int, float)) or ends < now() or not isinstance(sub, str) or not sub: raise no
+    return digest('google:' + sub)
+
+
+def op_link(b, ip):
+    """Connects a Google account with the player. One account opens one game."""
+    u, old = signed(b, ('GET', 'j:')); p = u['id']; limit('google', ip, 60, 600); g = google_who(b.get('token'))
+    if not db(['SET', 'y:' + g, p, 'NX'])[0]:
+        q = db(['GET', 'y:' + g])[0]; other = load(db(['GET', 'u:' + str(q)])[0])
+        if q != p and other: raise Oops('linked', 'This Google account already opens the game of %s.' % other['name'], 409)
+        db(['SET', 'y:' + g, p])
+    db(['SET', 'j:' + p, g], *([['DEL', 'y:' + old]] if old and old != g else [])); return {'google': True}
+
+
+def op_unlink(b, ip):
+    u, g = signed(b, ('GET', 'j:')); db(['DEL', 'j:' + u['id']] + (['y:' + g] if g else [])); return {'google': False}
+
+
+def op_google(b, ip):
+    """Brings a game back without the code. The player gets a new secret code, and other phones stay logged in."""
+    limit('google', ip, 60, 600); g = google_who(b.get('token')); p = db(['GET', 'y:' + g])[0]; raw, save = db(['GET', 'u:' + p], ['GET', 's:' + p]) if p else (None, None); u = load(raw)
+    if not u: raise Oops('nobody', 'No game is connected to this Google account yet.', 404)
+    secret = code(16); db(['LPUSH', 'h:' + p, digest(secret)], ['LTRIM', 'h:' + p, 0, CODES - 1]); u['id'] = p; return dict(hello(u, load(save)), secret=secret)
 
 
 # ---------- friends ----------
@@ -381,7 +453,7 @@ def op_duel(b, ip):
     d = b.get('duel')
     if not isinstance(d, str) or not re.fullmatch('[%s]{12}' % ABC, d): raise Oops('gone', 'This duel is over.', 404)
     pid, secret = b.get('id'), b.get('secret'); raw = db(['GET', 'u:' + str(pid)])[0]; u = load(raw)          # the save is not needed here, and this is asked often
-    if not u or not isinstance(secret, str) or not hmac.compare_digest(u['hash'], digest(secret)): raise Oops('auth', 'This ID and code do not belong together.', 401)
+    if not fits(u, str(pid), secret): raise Oops('auth', 'This ID and code do not belong together.', 401)
     m, picks = read_duel(d); me = next((s for s in (0, 1) if m['p'][s]['id'] == pid), None)
     if me is None: raise Oops('gone', 'This is not your duel.', 403)
     t = now(); st = play_out(m, picks, t); put = []
