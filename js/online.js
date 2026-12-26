@@ -13,7 +13,7 @@ SUP.makeOnline = g => {
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
     const own = me && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === me.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
-    try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, me ? { id: me.id, secret: me.secret } : {}, data)), signal: stop.signal, keepalive: op === 'save' || op === 'duel' }); b = await r.json(); }
+    try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, op === 'login' || op === 'enter' ? { kit: 2 } : {}, me ? { id: me.id, secret: me.secret } : {}, data)), signal: stop.signal, keepalive: op === 'save' || op === 'duel' || op === 'call' }); b = await r.json(); }
     catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
     if (b && b.code === 'ban' && own) { g.lsSet(BAN, JSON.stringify({ id: me.id, until: Date.now() + b.secs * 1000, why: String(b.why || '') })); showBan(); } else if (b && b.ok && was) { g.lsSet(BAN, ''); location.reload(); }          // reload: it was ended early, start fresh
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.', ideas: (b && b.ideas) || [] }; return b;
@@ -59,7 +59,7 @@ SUP.makeOnline = g => {
     if (me && STORE.booted && Date.now() - lastLook > 120000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   });
 
-  /* ---------- presents from Ary and Takku, sent from the admin panel ---------- */
+  /* ---------- presents: from Ary and Takku through the admin panel, and gifts from friends ---------- */
   let box = null, boxT = 0;
   function gotBox(list) { if (Array.isArray(list) && list.length && me) { box = { id: me.id, list: list.filter(p => p && typeof p.id === 'string') }; openBox(); } }
   function openBox() {                                   // waits for a quiet moment: no egg half open, no window in the way
@@ -68,8 +68,13 @@ SUP.makeOnline = g => {
     g.give(list); thanks(all); AU.reveal(3);
     openDlg('A present for you', '<div class="win"><div class="wobble on-egg">' + g.egg + '</div><h3>' + (list.length > 1 ? list.length + ' presents' : 'A present') + ' for you!</h3>' + list.map(p => {
       const eggs = g.rars.filter(r => p.eggs && p.eggs[r.id] > 0).map(r => '<span class="gf-it"><i>' + g.eggSvg(r.id) + '</i>' + (p.eggs[r.id] | 0) + ' ' + r.name + (p.eggs[r.id] > 1 ? ' eggs' : ' egg') + '</span>');
-      return '<div class="gf">' + (p.kaudi > 0 ? ['<span class="gf-it">' + (p.kaudi | 0).toLocaleString('en') + ' Kaudi</span>'] : []).concat(p.gems > 0 ? '<span class="gf-it">' + (p.gems | 0) + (p.gems > 1 ? ' Gems' : ' Gem') + '</span>' : [], eggs).join('') + '<p>' + (p.note ? esc(p.note) + '<br>' : '') + '<small>From ' + esc(p.by || 'Takku & Ary') + '</small></p></div>'; }).join('')
+      return '<div class="gf">' + (p.kaudi > 0 ? ['<span class="gf-it">' + (p.kaudi | 0).toLocaleString('en') + ' Kaudi</span>'] : []).concat(p.gems > 0 ? '<span class="gf-it">' + (p.gems | 0) + (p.gems > 1 ? ' Gems' : ' Gem') + '</span>' : [], eggs).join('') + '' + g.moved(p) + '<p>' + (p.note ? esc(p.note) + '<br>' : '') + '<small>From ' + esc(p.by || 'Takku & Ary') + '</small></p></div>'; }).join('')
       + (list.some(p => p.eggs && Object.keys(p.eggs).length) ? '<p>Your eggs are waiting in your bag.</p>' : '') + '<button class="btn primary" type="button" id="dClose">Thank you!</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
+  }
+  async function sendGift(p, t) {                        // t: { gid, what, it, n, note }. The server takes it out of the save there, then this phone does the same
+    const id = me.id; let r = null, bad = null; await push(); paying = true;
+    for (let i = 0; i < 3 && !r; i++) { try { r = await call('gift', Object.assign({ friend: p.id }, t)); } catch (x) { bad = x; if (!['net', 'broken', 'busy'].includes(x.code)) break; await wait(900); } }          // no answer: asking again with the same gid sends nothing twice
+    paying = false; if (!r) throw bad; if (me && me.id === id) g.gave(t, r.save.rev);
   }
   async function thanks(list) {                          // only when the save with the presents is really on the server may they leave the box. If this fails they come again, and are recognised
     const ids = list.map(p => p.id); try { await push(); if (ids.every(g.has)) await call('got', { ids: ids.slice(0, 60) }); } catch (_) {}
@@ -222,7 +227,7 @@ SUP.makeOnline = g => {
     }
   }
 
-  const bell = SUP.makeBell(g, { me: () => me, call }), pals = SUP.makeFriends(g, { bell, me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told });
+  const bell = SUP.makeBell(g, { me: () => me, call }), pals = SUP.makeFriends(g, { bell, me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told, sendGift });
   showBan();
   return { me: () => me, pals, ref, connect, ready, push, told, welcome, askKeep, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
 };
