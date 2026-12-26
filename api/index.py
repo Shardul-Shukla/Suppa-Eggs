@@ -7,7 +7,7 @@ What is stored, always under the User ID: u: the player, s: the save, w: wins, a
 t: is playing right now (goes away by itself), v: news for the player, m<id> unread messages and d<id> an invitation to duel. x:<id>:<id> is the chat of two friends.
 p: the devices that get notifications, j: there are some, l: what the last notification was about, n: a mark that changes with every news.
 And n:<name> says which User ID has that name. names:find is the list the search looks through.
-N: the nicknames a player gave to friends, C: the voice call this player is starting, T:<a>:<b> b is typing to a right now, G:<gift> this gift was sent.
+k: somebody is changing this player's game right now. N: the nicknames a player gave to friends, C: the voice call this player is starting, T:<a>:<b> b is typing to a right now, G:<gift> this gift was sent.
 """
 import base64, difflib, hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -187,6 +187,404 @@ def check_save(s):
     return s
 
 
+# ---------- the rules of the game ----------
+# The server keeps every player's game. The phone plays on at once by the same rules (js/rules.js) and tells the server what was done. The server then does it again here, with its own clock and its own luck,
+# so changing the game on a phone changes nothing that counts. q holds luck that is already decided: the next nest eggs, who is in the next eggs of each rarity, and the next chests. The phone gets it too, so no egg has to wait for the internet.
+# Whoever changes a rule or a number here changes it in js/rules.js or js/config.js too. tools/check_server.py compares the numbers, tools/check_rules.py lets both sides play the same games.
+GAME = {
+    'nestSize': 3, 'nestHours': 2, 'eggsPerDay': 15, 'nestGuarantee': 25, 'nestOdds': {'common': 50000, 'uncommon': 28000, 'rare': 15000, 'epic': 5500, 'legendary': 1400, 'mythic': 99, 'special': 1},
+    'play': {'kaudi': 50, 'chest': 0.15, 'winsPerDay': 9, 'warmMinutes': 20, 'most': 60}, 'duel': {'winsPerDay': 3, 'kaudi': 100, 'most': 30},
+    'eggPrice': {'common': 500, 'uncommon': 1000, 'rare': 2500, 'epic': 6000, 'legendary': 15000, 'mythic': 40000}, 'specialGems': 100,
+    'player': {'kaudi': 50, 'unlock': {'duels': 3, 'online': 5, 'guest': 8, 'shop': 10, 'clothes': 25},
+        'xp': {'egg': {'common': 10, 'uncommon': 15, 'rare': 20, 'epic': 30, 'legendary': 50, 'mythic': 100, 'special': 200}, 'fresh': 10, 'game': 10, 'duel': 20, 'online': 10, 'tried': 5, 'fun': 2, 'mission': 15, 'gift': 10, 'guest': 40}},
+    'wage': {'common': 2, 'uncommon': 3, 'rare': 5, 'epic': 8, 'legendary': 12, 'mythic': 20, 'special': 30}, 'friendBonus': 0.2, 'tillHours': 8, 'weekDays': 5, 'weekGems': 2, 'pageGems': 5,
+    'crumbs': {'common': 1, 'uncommon': 2, 'rare': 5, 'epic': 15, 'legendary': 40, 'mythic': 100, 'special': 500}, 'makeCost': {'common': 5, 'uncommon': 10, 'rare': 25, 'epic': 75, 'legendary': 200, 'mythic': 500},
+    'level': {'max': 10, 'step': {'common': 1, 'uncommon': 2, 'rare': 3, 'epic': 4, 'legendary': 6, 'mythic': 9, 'special': 10}}, 'guestCrumbs': 15,
+    'gifts': [{'kaudi': 150}, {'egg': 'common'}, {'kaudi': 250}, {'egg': 'uncommon'}, {'gems': 1}, {'egg': 'rare'}, {'egg': 'epic'}],
+    'missions': [{'id': 'open3', 'what': 'opens', 'goal': 3, 'kaudi': 150}, {'id': 'win5', 'what': 'wins', 'goal': 5, 'kaudi': 200}, {'id': 'kinds2', 'what': 'kinds', 'goal': 2, 'kaudi': 250}], 'missionBonusCrumbs': 5,
+    'chest': {'kind': {'kaudi': 70, 'egg': 30}, 'kaudi': [100, 300], 'egg': {'common': 55, 'uncommon': 30, 'rare': 15}}}
+GAMES = ('beat', 'order', 'quiz', 'pairs', 'pattern')
+PIECES = {'shellcap': ('hat', 300, 'head', True), 'friedegg': ('hat', 600, 'head', False), 'chick': ('hat', 1500, 'head', False), 'yolk': ('face', 300, '', False), 'heart': ('face', 600, '', False), 'star': ('face', 1500, '', False),
+    'cape': ('back', 1000, 'green', False), 'pack': ('back', 2500, '', False), 'wings': ('back', 6000, 'wings', False), 'shellsuit': ('suit', 1200, '', False), 'foilsuit': ('suit', 4000, '', False), 'goldsuit': ('suit', 12000, '', False)}          # place, price, tag, free with three characters
+GUESTS = {          # what they leave behind, how many to bring, the tag on clothes that helps, are best friends wanted, and who fits
+    'g_fedora': ('hats', 2, 'head', False, ('dotty', 'baku', 'kiri', 'jory', 'marlo', 'orla', 'vesper', 'kaelen')), 'g_salt': ('fish', 2, '', False, ('mossle', 'kiri', 'marlo', 'koralu', 'tidarion')),
+    'g_fluff': ('rug', 2, '', False, ('nibbin', 'tuffle', 'fennix', 'koralu', 'prismew', 'leovar', 'draqo', 'unara', 'nyxarion', 'kitsuro', 'aurelia')), 'g_fern': ('plant', 2, 'green', False, ('mossle', 'pebblo', 'zinnia', 'sena', 'kiri', 'ary')),
+    'g_postie': ('photo', 2, '', True, ()), 'g_tinker': ('clock', 2, '', False, ('baku', 'jory', 'marlo', 'sena', 'orla', 'vesper', 'bron', 'solara', 'seraphine', 'kaelen')),
+    'g_luma': ('lights', 2, '', False, ('jory', 'fennix', 'glimmoth', 'orla', 'solara', 'kitsuro', 'aurelia', 'draqo')), 'g_breeze': ('butterflies', 2, 'wings', False, ('glimmoth', 'draqo', 'unara', 'aurelia', 'nyxarion', 'seraphine'))}
+HOUR, DAY, PLACES, QUICK, QUICK_DUEL, NETS = 3600000, 86400000, 5, 4000, 1500, 20          # in thousandths of a second: QUICK is the least time between two won games, NETS how many online duels are remembered so none counts twice
+AHEAD, NESTS, CHESTS = {'common': 12, 'uncommon': 8, 'rare': 8, 'epic': 4, 'legendary': 3, 'mythic': 3, 'special': 2}, 9, 12          # how much luck is decided in advance
+SLACK, ACTS_MOST, LOGS = 10000, 200, 6            # how far a phone's clock may be ahead, most things told at once, and how many phones are remembered
+OLD_UNTIL = 1799971200                            # 15 January 2027. Until then a phone that has not been opened since version 36 may still bring its own last save once
+XPS, WARM, TILL = GAME['player']['xp'], GAME['nestHours'] * HOUR, GAME['tillHours'] * HOUR
+
+
+def ms(): return int(now() * 1000)
+def day_no(d, t): return (t + d['p']['z'] * 60000) // DAY
+def day_text(n): return time.strftime('%Y-%m-%d', time.gmtime(n * 86400))
+def day_key(d, t): return day_text(day_no(d, t))          # days change at midnight where the player lives
+def week_key(d, t): n = day_no(d, t); return day_text(n - (n + 3) % 7)          # the Monday of that week
+def opened(d, t): return d['p']['opened'] if d['p']['day'] >= day_key(d, t) else 0
+def so_far(d, t, what): return d['x'][what] if d['x']['mDay'] >= day_key(d, t) else 0
+def is_open(d, part): return part in d['x']['open'] or level(d) >= GAME['player']['unlock'][part]
+def word(a, k): return a[k] if isinstance(a.get(k), str) else ''
+def pal_of(i): return next((q for p in PALS.values() if i in p for q in p if q != i), None)
+def add_xp(d, n): was = level(d); d['x']['xp'] += n; d['w']['kaudi'] += (level(d) - was) * GAME['player']['kaudi']
+
+
+def weighted(w):
+    n = secrets.randbelow(sum(w.values()))
+    for k, v in w.items():
+        if n < v: return k
+        n -= v
+
+
+def nest_egg(p):
+    """pity: how many in a row were below Epic. It counts along with the eggs that are decided in advance."""
+    r = weighted(GAME['nestOdds']); p['pity'] += 1; good = STARS[r] >= STARS['epic']
+    if p['pity'] >= GAME['nestGuarantee'] and not good: r, good = 'epic', True
+    if good: p['pity'] = 0
+    return r
+
+
+def chest():
+    """0 for no chest, 100 and more for so much Kaudi, 1 to 3 for an egg."""
+    c = GAME['chest']
+    if secrets.randbelow(10000) >= GAME['play']['chest'] * 10000: return 0
+    if weighted(c['kind']) == 'kaudi': return c['kaudi'][0] + secrets.randbelow(c['kaudi'][1] - c['kaudi'][0] + 1)
+    return 1 + list(c['egg']).index(weighted(c['egg']))
+
+
+def fill(d):
+    q = d['q']
+    while len(q['n']) < NESTS: q['n'].append(nest_egg(d['p']))
+    for r, n in AHEAD.items(): L = q['in'].setdefault(r, []); L += [secrets.randbelow(60) for _ in range(n - len(L))]          # 60 can be shared fairly by 1 to 6 characters
+    while len(q['h']) < CHESTS: q['h'].append(chest())
+
+
+def arrive(d, t):
+    """Lets every nest egg arrive that is due by now."""
+    p, q = d['p'], d['q']['n']
+    if len(p['nest']) < GAME['nestSize']:
+        if not p['nextAt'] or p['nextAt'] > t + WARM: p['nextAt'] = t + WARM
+        while len(p['nest']) < GAME['nestSize'] and t >= p['nextAt'] and q: p['nest'].append(q.pop(0)); p['nextAt'] += WARM
+    if len(p['nest']) >= GAME['nestSize']: p['nextAt'] = 0
+
+
+def pay(jobs): return sum(GAME['wage'][CARDS[i][0]] * (100 + (round(GAME['friendBonus'] * 100) if pal_of(i) in jobs else 0)) for i in jobs if i)          # what the team earns in an hour, in hundredths of a Kaudi
+
+
+def settle(d, t):
+    """Counts what the café earned since last time, so call it before anyone changes jobs."""
+    c = d['c']; w, dt = pay(c['jobs']), max(0, min(t - c['at'], TILL - c['ms'])); c['at'] = t
+    if w: c['sum'] += w * dt // 100; c['ms'] += dt
+
+
+def hire(d, i, t):
+    jobs = d['c']['jobs']
+    if None in jobs and i not in jobs: settle(d, t); jobs[jobs.index(None)] = i
+
+
+def pages(d):
+    for r in STARS:
+        if r != 'special' and r not in d['x']['pages'] and all(d['found'].get(i) for i in CARDS if CARDS[i][0] == r): d['x']['pages'].append(r); d['w']['gems'] += GAME['pageGems']
+
+
+def tally(d, what, t, game=''):
+    """Counts an opened egg or a won game, with everything that hangs on it: XP, the days of the week and the missions."""
+    x, w, day, wk = d['x'], d['w'], day_key(d, t), week_key(d, t)
+    if day > x['mDay']: x.update(mDay=day, opens=0, wins=0, duels=0, kinds=[], done=[])
+    if day > x['wLast']:
+        if x['week'] != wk: x['week'], x['wDays'] = wk, 0
+        x['wLast'] = day; x['wDays'] += 1
+        if x['wDays'] == GAME['weekDays']: w['gems'] += GAME['weekGems']
+    x[what] += 1
+    if what != 'opens': c = GAME['play' if what == 'wins' else 'duel']; add_xp(d, 0 if x[what] > c['most'] else XPS['fun'] if x[what] > c['winsPerDay'] else XPS['game' if what == 'wins' else 'duel'])
+    if game and game not in x['kinds']: x['kinds'].append(game)
+    for m in GAME['missions']:
+        if m['id'] not in x['done'] and (len(x['kinds']) if m['what'] == 'kinds' else x[m['what']]) >= m['goal']: x['done'].append(m['id']); w['kaudi'] += m['kaudi']; add_xp(d, XPS['mission'])
+    if 'all' not in x['done'] and all(m['id'] in x['done'] for m in GAME['missions']): x['done'].append('all'); x['crumbs'] += GAME['missionBonusCrumbs']
+
+
+def inside(d, r, luck, nest, tour):
+    """Who is in this egg. The story of the first three eggs chooses the first and the third, and nobody comes twice in it."""
+    all_ = [i for i in CARDS if CARDS[i][0] == r]; miss = [i for i in all_ if not d['found'].get(i)]; g = d['x']['g']; L = []
+    if tour and nest and g == 0: L = [i for i in miss if i in PALS['biscuits']]
+    elif tour and nest and g == 4: L = [i for i in miss if d['found'].get(pal_of(i))]
+    L = L or ((r == 'special' or tour) and miss) or all_; return L[luck % len(L)]
+
+
+# Everything a player can do. Each one gives True, or False when it is not allowed, and then nothing has changed. d: the save, a: what the phone says, t: when
+def do_open(d, a, t):
+    p, x, inv, nest = d['p'], d['x'], d['inv'], bool(a.get('n')); r = (p['nest'] or [''])[0] if nest else word(a, 'r')
+    if r not in STARS or not nest and inv.get(r, 0) < 1 or opened(d, t) >= GAME['eggsPerDay'] or not d['q']['in'].get(r): return False
+    tour = x['g'] < 9 and x['g'] % 2 == 0; i = inside(d, r, d['q']['in'][r].pop(0), nest, tour); had = d['found'].get(i, 0)
+    if had: x['crumbs'] += GAME['crumbs'][r]
+    add_xp(d, XPS['egg'][r] + (0 if had else XPS['fresh'])); p['opened'] = opened(d, t) + 1; p['day'] = max(p['day'], day_key(d, t))
+    if nest: p['nest'].pop(0); arrive(d, t)
+    else: inv[r] -= 1
+    d['found'][i] = had + 1
+    if not had: hire(d, i, t)
+    tally(d, 'opens', t); pages(d)
+    if tour: x['g'] += 1
+    return True
+
+
+def do_win(d, a, t):
+    x, p, w, g = d['x'], d['p'], d['w'], word(a, 'g')
+    if g not in GAMES or t < x['wAt'] + QUICK: return False
+    x['wAt'] = t
+    if so_far(d, t, 'wins') < GAME['play']['winsPerDay']:
+        w['kaudi'] += GAME['play']['kaudi']
+        if p['nextAt']: p['nextAt'] -= GAME['play']['warmMinutes'] * 60000; arrive(d, t)
+        h = d['q']['h'].pop(0) if d['q']['h'] else 0
+        if h >= 100: w['kaudi'] += h
+        elif h: r = list(GAME['chest']['egg'])[h - 1]; d['inv'][r] = d['inv'].get(r, 0) + 1
+    tally(d, 'wins', t, g); return True
+
+
+def duel_won(d, t):
+    if so_far(d, t, 'duels') < GAME['duel']['winsPerDay']: d['w']['kaudi'] += GAME['duel']['kaudi']
+    tally(d, 'duels', t)
+
+
+def do_vis(d, a, t):
+    if not is_open(d, 'duels') or len(d['found']) < 3 or t < d['x']['dAt'] + QUICK_DUEL: return False
+    d['x']['dAt'] = t; duel_won(d, t); return True
+
+
+def do_net(d, a, t):
+    """A duel against a real player. end is what the referee says, never what the phone says."""
+    x, k, end = d['x'], word(a, 'd'), a.get('end')
+    if not k or k in x['nets'] or end not in ('won', 'lost', 'left'): return False
+    x['nets'] = (x['nets'] + [k])[-NETS:]
+    if end == 'won':
+        if so_far(d, t, 'duels') < GAME['duel']['most']: add_xp(d, XPS['online'])
+        duel_won(d, t)
+    elif end == 'lost': add_xp(d, XPS['tried'])
+    return True
+
+
+def do_coll(d, a, t):
+    c = d['c']; settle(d, t); n = c['sum'] // HOUR
+    if n < 1: return False
+    d['w']['kaudi'] += n; c['sum'] -= n * HOUR; c['ms'] = 0; return True
+
+
+def do_jobs(d, a, t):
+    L = a.get('l')
+    if not isinstance(L, list) or len(L) != PLACES or any(i is not None and not (isinstance(i, str) and d['found'].get(i)) for i in L) or len(set(filter(None, L))) != len(list(filter(None, L))): return False
+    settle(d, t); d['c']['jobs'] = L[:]; return True
+
+
+def do_pals(d, a, t):
+    k = word(a, 'id')
+    if k not in PALS or k in d['x']['friends'] or not all(i in d['c']['jobs'] for i in PALS[k]): return False
+    d['x']['friends'].append(k); return True
+
+
+def do_gift(d, a, t):
+    x, day = d['x'], day_key(d, t)
+    if day <= x['giftDay']: return False
+    g = GAME['gifts'][x['gift'] % len(GAME['gifts'])]; x['gift'] += 1; x['giftDay'] = day; add_xp(d, XPS['gift'])
+    if 'egg' in g: d['inv'][g['egg']] = d['inv'].get(g['egg'], 0) + 1
+    else:
+        for k in g: d['w'][k] += g[k]
+    return True
+
+
+def do_buy(d, a, t):
+    r, w = word(a, 'r'), d['w']; k, n = ('gems', GAME['specialGems']) if r == 'special' else ('kaudi', GAME['eggPrice'].get(r))
+    if not n or w[k] < n or not is_open(d, 'shop'): return False
+    w[k] -= n; d['inv'][r] = d['inv'].get(r, 0) + 1; return True
+
+
+def do_piece(d, a, t):
+    i = word(a, 'id')
+    if i not in PIECES or i in d['x']['own'] or not is_open(d, 'clothes'): return False
+    n = 0 if PIECES[i][3] and len(d['found']) >= 3 else PIECES[i][1]
+    if d['w']['kaudi'] < n: return False
+    d['w']['kaudi'] -= n; d['x']['own'].append(i); return True
+
+
+def do_wear(d, a, t):
+    i, slot, k, x = word(a, 'id'), word(a, 's'), word(a, 'p'), d['x']
+    if not d['found'].get(i) or slot not in ('hat', 'face', 'back', 'suit') or k and (k not in x['own'] or PIECES[k][0] != slot): return False
+    w = {s: v for s, v in x['wear'].get(i, {}).items() if s != slot}
+    if k: w[slot] = k
+    x['wear'].pop(i, None)
+    if w: x['wear'][i] = w
+    return True
+
+
+def do_up(d, a, t):
+    i, x = word(a, 'id'), d['x']; n = x['lv'].get(i, 1)
+    if not d['found'].get(i) or n >= GAME['level']['max']: return False
+    cost = n * GAME['level']['step'][CARDS[i][0]]
+    if x['crumbs'] < cost: return False
+    x['crumbs'] -= cost; x['lv'][i] = n + 1; return True
+
+
+def do_make(d, a, t):
+    i = word(a, 'id'); cost = GAME['makeCost'].get(CARDS[i][0]) if i in CARDS else None
+    if not cost or d['found'].get(i) or d['x']['crumbs'] < cost: return False
+    d['x']['crumbs'] -= cost; d['found'][i] = 1; hire(d, i, t); pages(d); return True
+
+
+def do_host(d, a, t):
+    """This week's guest is at the door. The phone picks one the player can nearly answer, but never one who already left something, unless all have."""
+    x, v, wk = d['x'], word(a, 'v'), week_key(d, t)
+    if v not in GUESTS or x['g'] < 9 or not is_open(d, 'guest') or len(d['found']) < 3 or x['vId'] and wk <= x['vSeen'] or GUESTS[v][0] in x['deco'] and any(g[0] not in x['deco'] for g in GUESTS.values()): return False
+    x['vId'], x['vSeen'] = v, wk; return True
+
+
+def do_guest(d, a, t):
+    x, L, wk = d['x'], a.get('l'), week_key(d, t)
+    if not isinstance(L, list) or not all(isinstance(i, str) and d['found'].get(i) for i in L) or not x['vId'] or x['vSeen'] < wk or x['vDone'] >= wk: return False
+    deco, need, tag, pals, ok = GUESTS[x['vId']]
+    if len(L) != need or len(set(L)) != need or not (any(all(i in L for i in p) for p in PALS.values()) if pals else all(i in ok or tag and any(PIECES[k][2] == tag for k in x['wear'].get(i, {}).values()) for i in L)): return False
+    x['vDone'] = wk; add_xp(d, XPS['guest'])
+    if deco in x['deco']: x['crumbs'] += GAME['guestCrumbs']
+    else: x['deco'].append(deco)
+    return True
+
+
+def do_step(d, a, t):
+    """The guided start only ever goes forward."""
+    g = a.get('g')
+    if type(g) is not int or not d['x']['g'] < g <= 9: return False
+    d['x']['g'] = g; return True
+
+
+def do_team(d, a, t):
+    L = a.get('l')
+    if not isinstance(L, list) or len(L) != 3 or not all(isinstance(i, str) and d['found'].get(i) for i in L) or len(set(L)) != 3: return False
+    d['x']['team'] = L[:]; return True
+
+
+def do_seen(d, a, t):
+    n = a.get('n')
+    if type(n) is not int or not d['x']['seen'] < n <= level(d): return False
+    d['x']['seen'] = n; return True
+
+
+def do_tz(d, a, t):
+    """Where the player lives, in minutes. A day that was already used never comes back, so travelling gives nothing."""
+    z = a.get('z')
+    if type(z) is not int or not -720 <= z <= 840 or z == d['p']['z']: return False
+    d['p']['z'] = z; return True
+
+
+DO = {k[3:]: f for k, f in list(globals().items()) if k.startswith('do_')}
+
+
+def run(d, a, t):
+    p = d['p']; t = max(t, p['t']); arrive(d, t); f = DO.get(word(a, 'a')); ok = bool(f and f(d, a, t))
+    if ok: p['t'] = t
+    return ok
+
+
+def receive(d, g, t):
+    """A present from Ary and Takku or from a friend moves into the save."""
+    d['w']['kaudi'] += num(g.get('kaudi')); d['w']['gems'] += num(g.get('gems')); i, k = g.get('char'), g.get('piece')
+    for r, n in (g.get('eggs') or {}).items():
+        if r in STARS: d['inv'][r] = d['inv'].get(r, 0) + num(n)
+    if i in CARDS:
+        had = d['found'].get(i, 0); d['found'][i] = had + 1
+        if had: d['x']['crumbs'] += GAME['crumbs'][CARDS[i][0]]
+        else: hire(d, i, t)
+    if k in PIECES:
+        if k in d['x']['own']: d['w']['kaudi'] += PIECES[k][1]
+        else: d['x']['own'].append(k)
+    d['x']['got'] = (d['x']['got'] + [g['id']])[-60:]; pages(d)
+
+
+def moves_out(d, i='', k=''):
+    """A character or a piece of clothing was given away, so nobody works, plays or dresses with it any more. Settle the café first."""
+    x = d['x']
+    if i: d['c']['jobs'] = [None if j == i else j for j in d['c']['jobs']]; x['team'] = [j for j in x['team'] if j != i]; x['lv'].pop(i, None); x['wear'].pop(i, None)
+    if k: x['wear'] = {j: w for j, w in ((j, {s: v for s, v in w.items() if v != k}) for j, w in x['wear'].items()) if w}
+
+
+def blank(p, t):
+    return {'v': 1, 'rev': 1, 'uid': p, 'inv': {'common': 0, 'uncommon': 0, 'rare': 0}, 'w': {'kaudi': 0, 'gems': 0},
+        'x': {'crumbs': 0, 'gift': 0, 'giftDay': '', 'mDay': '', 'opens': 0, 'wins': 0, 'kinds': [], 'done': [], 'week': '', 'wLast': '', 'wDays': 0, 'pages': [], 'duels': 0, 'team': [], 'friends': [], 'lv': {}, 'own': [], 'wear': {}, 'deco': [],
+            'vId': '', 'vSeen': '', 'vDone': '', 'xp': 0, 'seen': 1, 'open': [], 'got': [], 'g': 0, 'wAt': 0, 'dAt': 0, 'nets': []},
+        'c': {'jobs': [None] * PLACES, 'at': t, 'ms': 0, 'sum': 0}, 'found': {}, 'p': {'day': '', 'opened': 0, 'nest': [], 'nextAt': 0, 'pity': 0, 'z': 330, 't': t}, 'q': {'n': [], 'in': {}, 'h': []}, 'logs': {}}          # z: minutes ahead of London, 330 is India. t: when something last happened. logs: how much of each phone's list is done
+
+
+def new_game(p, t):
+    """The first egg is a friendly Common, the second is never Common so its foil changes colour, and the third holds the best friend of the first."""
+    d = blank(p, t); _, b, _ = (nest_egg(d['p']) for _ in range(3)); d['p']['nest'] = ['common', 'uncommon' if b == 'common' else b, 'common']; fill(d); return d
+
+
+def take_over(s, p, t):
+    """Once for every player from before version 37, when the phones kept the books. Their game goes on as it was, only nonsense is left out."""
+    d = blank(p, t); part = lambda k: s[k] if isinstance(s.get(k), dict) else {}; pick = lambda v, ok: [i for i in dict.fromkeys(i for i in v if isinstance(i, str)) if i in ok] if isinstance(v, list) else []; last = day_key(d, t)
+    day = lambda v: min(v, last) if isinstance(v, str) and re.fullmatch(r'\d{4}-\d\d-\d\d', v) else ''; inv, w, x, c, q, f = (part(k) for k in ('inv', 'w', 'x', 'c', 'p', 'found')); X, C, P = d['x'], d['c'], d['p']
+    d['rev'] = s['rev']; d['w'] = {'kaudi': num(w.get('kaudi')), 'gems': num(w.get('gems'), 0, 10 ** 6)}; d['inv'].update({r: num(inv[r], 0, 999) for r in STARS if r in inv}); d['found'] = F = {i: num(f.get(i), 0, 9999) for i in CARDS if num(f.get(i), 0, 9999)}
+    X.update({k: num(x.get(k), 0, 10 ** 7) for k in ('crumbs', 'gift', 'opens', 'wins', 'duels')}, **{k: day(x.get(k)) for k in ('giftDay', 'mDay', 'week', 'wLast', 'vSeen', 'vDone')}); X['wDays'] = num(x.get('wDays'), 0, 7)
+    X['kinds'], X['done'], X['pages'], X['friends'], X['own'], X['deco'] = pick(x.get('kinds'), GAMES), pick(x.get('done'), [m['id'] for m in GAME['missions']] + ['all']), pick(x.get('pages'), STARS), pick(x.get('friends'), PALS), pick(x.get('own'), PIECES), pick(x.get('deco'), [g[0] for g in GUESTS.values()])
+    X['team'] = pick(x.get('team'), F)[:3]; X['open'] = pick(x.get('open'), GAME['player']['unlock']); X['vId'] = x['vId'] if isinstance(x.get('vId'), str) and x['vId'] in GUESTS else ''; X['got'] = [i for i in x['got'] if isinstance(i, str) and re.fullmatch('[%s]{8}' % ABC, i)][-60:] if isinstance(x.get('got'), list) else []
+    lv, wear = (x[k] if isinstance(x.get(k), dict) else {} for k in ('lv', 'wear')); X['lv'] = {i: num(lv.get(i), 1, GAME['level']['max']) for i in F if num(lv.get(i), 1, GAME['level']['max']) > 1}
+    X['wear'] = {i: k for i, k in ((i, {s_: v for s_, v in wear[i].items() if isinstance(v, str) and v in X['own'] and PIECES[v][0] == s_}) for i in F if isinstance(wear.get(i), dict)) if k}
+    if isinstance(x.get('xp'), (int, float)): X['xp'] = num(x['xp'], 0, 10 ** 7)
+    else: X['xp'] = sum(n * XPS['egg'][CARDS[i][0]] + XPS['fresh'] for i, n in F.items()); X['open'] = ['duels', 'guest', 'shop'] + (['clothes'] if X['own'] else []) if F else []
+    if not x: X['crumbs'] = sum((n - 1) * GAME['crumbs'][CARDS[i][0]] for i, n in F.items())
+    X['seen'] = max(1, min(num(x.get('seen'), 1, XP_MAX) if 'seen' in x else XP_MAX, level(d))); X['g'] = num(x['g'], 0, 9) if isinstance(x.get('g'), (int, float)) else 9 if F else 0
+    jobs = c['jobs'] if isinstance(c.get('jobs'), list) else list(F)[::-1]; used = set(); C['jobs'] = [i if isinstance(i, str) and i in F and not (i in used or used.add(i)) else None for i in (jobs + [None] * PLACES)[:PLACES]]
+    if c: C['at'] = num(c.get('at'), 0, t); C['ms'] = num(c.get('ms'), 0, TILL); C['sum'] = min(num(c.get('sum'), 0, 10 ** 13), C['ms'] * 144)
+    P.update(day=day(q.get('day')), opened=num(q.get('opened'), 0, 99), nest=[r for r in q['nest'] if isinstance(r, str) and r in STARS][:GAME['nestSize']] if isinstance(q.get('nest'), list) else ['common', 'uncommon', 'common'], nextAt=num(q.get('nextAt'), 0, 4 * 10 ** 12), pity=num(q.get('pity'), 0, GAME['nestGuarantee']), t=C['at'])
+    fill(d); return d
+
+
+def books(p, save, old):
+    """The first game the server keeps itself. old: the last save on the phone, when that is newer. After OLD_UNTIL only what is already here counts."""
+    try: old = check_save(old) if now() < OLD_UNTIL else None
+    except Oops: old = None
+    best = old if old and (not save or old['rev'] > save['rev']) else save; t = ms(); d = take_over(best, p, t) if best else new_game(p, t); arrive(d, t); return d
+
+
+def change(p, fn=None, b=None):
+    """Changes the game of a player, one change at a time. fn gets the save, and may give more commands for the database."""
+    took, (raw, u) = db(['SET', 'k:' + p, 1, 'NX', 'EX', 10], ['MGET', 's:' + p, 'u:' + p])
+    if not took: raise Oops('busy', 'Please try again.', 503)
+    try:
+        if not u: raise Oops('auth', 'This ID and code do not belong together.', 401)
+        d = load(raw); d = d if d and 'q' in d else books(p, d, (b or {}).get('old')); more = fn(d) if fn else None; d['rev'] += 1
+        db(['SET', 's:' + p, dump(d)], seen(p, d), *(more or []), ['DEL', 'k:' + p]); return d
+    except BaseException: db(['DEL', 'k:' + p]); raise
+
+
+def kept(p, save, b):
+    """The save a game gets when it comes in. A game from before version 37 still brings its own."""
+    return save if save and 'q' in save or b.get('kit') != 3 and now() < OLD_UNTIL else change(p, None, b)
+
+
+def op_play(b, ip):
+    """What the player did since last time, in order. at: how many things on this phone's list came before these. When an answer got lost the phone tells the same again, and what is already done is left out."""
+    u, = signed(b); p, log, at, acts = u['id'], b.get('log'), b.get('at'), b.get('acts')
+    if not isinstance(log, str) or not re.fullmatch('[%s]{6}' % ABC, log) or type(at) is not int or not 0 <= at <= 10 ** 9 or not isinstance(acts, list) or len(acts) > ACTS_MOST or not all(isinstance(a, dict) and type(a.get('t')) is int for a in acts): raise Oops('bad', 'Could not read that.')
+    ends = {k: how_it_ended(k, p) for k in list(dict.fromkeys(word(a, 'd') for a in acts if a.get('a') == 'net'))[:10]}
+
+    def again(d):
+        late = max([a['t'] for a in acts] + [0]) - ms() - SLACK; late = max(0, late); done = d['logs'].pop(log, 0); d['logs'][log] = max(done, at + len(acts)); d['logs'] = dict(list(d['logs'].items())[-LOGS:])          # a phone whose clock runs ahead: everything moves back by the same time
+        for a in acts[max(0, done - at):]:
+            was = dump(d)
+            try: run(d, dict(a, end=ends.get(word(a, 'd'))), a['t'] - late)
+            except Exception as e: print('error in', word(a, 'a')[:10], type(e).__name__, e); d.clear(); d.update(load(was))
+        fill(d); return [poke(p, 'T')] if b.get('hand') else None          # hand: another phone waits for this
+    return {'save': change(p, again, b), 'now': ms()}
+
+
+def how_it_ended(d, p):
+    """What the referee says about a duel, for this player."""
+    if not re.fullmatch('[%s]{12}' % ABC, d): return ''
+    try: m, picks = read_duel(d)
+    except Oops: return ''
+    me = next((s for s in (0, 1) if m['p'][s]['id'] == p), None); st = play_out(m, picks, now()) if me is not None else None
+    return '' if not st or not st['over'] else 'won' if st['wins'][me] == 2 else 'left' if st['gone'] == me else 'lost'
+
+
 def op_ping(b, ip): db(['GET', 'ping']); return {}
 
 
@@ -198,9 +596,9 @@ def op_name(b, ip):
 
 
 def op_create(b, ip):
-    """The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name."""
+    """A new player with a new game. What the phone played before that does not count, nobody could check it. The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name."""
     key = b.get('key'); key = key if isinstance(key, str) and re.fullmatch('[%s]{16}' % ABC, key) else None
-    name, save = clean_name(b.get('name')), check_save(b.get('save')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; limit('new', ip, 60, 3600); old_names(); v = scramble(v) if has else None          # many phones share one address at a mobile network, so not too strict
+    name = clean_name(b.get('name')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; limit('new', ip, 60, 3600); old_names(); v = scramble(v) if has else None          # many phones share one address at a mobile network, so not too strict
     for _ in range(6):
         pid, secret = code(6), key or code(16)
         if db(['EXISTS', 'u:' + pid])[0]: continue
@@ -208,49 +606,62 @@ def op_create(b, ip):
             p = db(['GET', name_key(name)])[0]; u = load(db(['GET', 'u:' + p])[0]) if key and p else None
             if u and hmac.compare_digest(u['hash'], digest(key)):
                 if has: db(['SET', 'b:' + p, v])
-                return {'id': p, 'secret': key, 'name': u['name'], 'pass': has}
+                return {'id': p, 'secret': key, 'name': u['name'], 'pass': has, 'save': load(db(['GET', 's:' + p])[0]), 'now': ms()}
             raise taken(name)
         if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': int(now())}), 'NX'])[0]:
-            if save: save['uid'] = pid
-            db(seen(pid, save), listed(name, pid), ['SADD', 'A:ids', pid], *played(pid), *([['SET', 's:' + pid, dump(save)]] if save else []), *([['SET', 'b:' + pid, v]] if has else [])); return {'id': pid, 'secret': secret, 'name': name, 'pass': has}
+            save = new_game(pid, ms()); db(seen(pid, save), listed(name, pid), ['SADD', 'A:ids', pid], *played(pid), ['SET', 's:' + pid, dump(save)], *([['SET', 'b:' + pid, v]] if has else [])); return {'id': pid, 'secret': secret, 'name': name, 'pass': has, 'save': save, 'now': ms()}
         db(['DEL', name_key(name)])
     raise Oops('busy', 'Please try again.', 503)
 
 
 def op_login(b, ip):
-    limit('login', ip, 300, 600); old_names(); return hello(*who(b), b.get('kit') == 2)
+    limit('login', ip, 300, 600); old_names(); u, save = who(b); return hello(u, kept(u['id'], save, b), b.get('kit') in (2, 3))
 
 
 def hello(u, save, kit=False):
     """Everything the game wants to know when a player comes in. kit: this game knows gifts from friends, an older one would lose what is in them."""
     p, key = u['id'], name_key(u['name']); has, wins, asks, _, _, owner, box, all_ = db(['EXISTS', 'b:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', key, p, 'NX'], ['GET', key], ['HGETALL', 'g:' + p], ['GET', 'A:post'], *played(p))[:8]
     got = (save or {}).get('x'); got = got.get('got') if isinstance(got, dict) else None; got = got if isinstance(got, list) else []; gifts = [x for x in map(load, pairs(box).values()) if x['until'] > now()] + [x for x in open_gifts(all_) if u.get('at', 0) <= x['at']]
-    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save, 'gifts': [x for x in gifts if x['id'] not in got and (kit or 'from' not in x)], 'boss': bool(u.get('boss') or owner == p and key in BOSSES)}          # free: somebody else had this name first, so a new one costs nothing
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save, 'gifts': [x for x in gifts if x['id'] not in got and (kit or 'from' not in x)], 'boss': bool(u.get('boss') or owner == p and key in BOSSES), 'now': ms()}          # free: somebody else had this name first, so a new one costs nothing
 
 
 def open_gifts(raw): return [x for x in load(raw) or [] if x['until'] > now()]          # the ones for everybody
 
 
 def op_got(b, ip):
-    """The game has put these gifts into its save, so they can leave the player's box."""
-    u, = signed(b); ids = b.get('ids')
-    if isinstance(ids, list) and 0 < len(ids) <= 60 and all(isinstance(i, str) and re.fullmatch('[%s]{8}' % ABC, i) for i in ids): db(['HDEL', 'g:' + u['id'], *ids])
-    return {}
+    """These gifts move from the player's box into the save. Asking twice changes nothing. got: the ones that are in it now."""
+    u, save = signed(b, ('GET', 's:')); p, ids = u['id'], b.get('ids')
+    if not isinstance(ids, list) or not 0 < len(ids) <= 60 or not all(isinstance(i, str) and re.fullmatch('[%s]{8}' % ABC, i) for i in ids): return {}
+    if b.get('kit') != 3 and 'q' not in (load(save) or {}): db(['HDEL', 'g:' + p, *ids]); return {}          # a game from before version 37 has done it itself
+
+    def put(d):
+        box, all_ = db(['HGETALL', 'g:' + p], ['GET', 'A:post']); L = {x['id']: x for x in [*map(load, pairs(box).values()), *(x for x in open_gifts(all_) if u.get('at', 0) <= x['at'])] if x['until'] > now()}; t = d['p']['t'] = max(ms(), d['p']['t']); arrive(d, t)
+        for i in dict.fromkeys(ids):
+            if i in L and i not in d['x']['got']: receive(d, L[i], t)
+        return [['HDEL', 'g:' + p, *ids]]
+    d = change(p, put, b); return {'save': d, 'got': [i for i in ids if i in d['x']['got']], 'now': ms()}
 
 
 def op_save(b, ip):
-    new = check_save(b.get('save')); u, old = who(b)
+    """Only for games from before version 37 that are still open somewhere. Once the server keeps the books of this player, or after OLD_UNTIL, it gives the real game back instead."""
+    new = check_save(b.get('save')); u, = signed(b); p = u['id']
     if not new: raise Oops('save', 'This save looks broken.')
-    if old and old['rev'] > new['rev']: return {'kept': False, 'save': old}          # another device is further, it wins
-    new['uid'] = u['id']; db(['SET', 's:' + u['id'], dump(new)], seen(u['id'], new), *([poke(u['id'], 'T')] if b.get('hand') else [])); return {'kept': True}          # hand: another phone waits for this save
+    took, raw = db(['SET', 'k:' + p, 1, 'NX', 'EX', 10], ['GET', 's:' + p]); old = load(raw)
+    if not took: raise Oops('busy', 'Please try again.', 503)
+    try:
+        if not (old and 'q' in old) and now() < OLD_UNTIL:
+            if old and old['rev'] > new['rev']: return {'kept': False, 'save': old}          # another device is further, it wins
+            new['uid'] = p; new.pop('q', None); db(['SET', 's:' + p, dump(new)], seen(p, new), *([poke(p, 'T')] if b.get('hand') else [])); return {'kept': True}          # hand: another phone waits for this save. q is only ever written by the server
+    finally: db(['DEL', 'k:' + p])
+    old = kept(p, old, {'kit': 3}); return {'kept': False, 'save': dict(old, rev=max(old['rev'], new['rev'] + 1))}
 
 
 def op_rename(b, ip):
     """A new name costs Gems, taken from the stored save. The User ID stays the same."""
-    name = clean_name(b.get('name')); u, save = who(b); pid = u.pop('id'); limit('name', pid, 10, 3600)
+    name = clean_name(b.get('name')); u, = signed(b); pid = u.pop('id'); limit('name', pid, 10, 3600)
     if name == u['name']: raise Oops('name', 'This is already your name.')
     if not db(['SET', 'k:' + pid, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)          # one at a time, so nobody ends up with two names
-    u = load(db(['GET', 'u:' + pid])[0]) or u          # once more, now that nothing else changes it
+    raw, save = db(['MGET', 'u:' + pid, 's:' + pid])[0]; u, save = load(raw) or u, load(save)          # once more, now that nothing else changes it
     old, new = name_key(u['name']), name_key(name); mine = db(['GET', old])[0] == pid; price = NAME_GEMS if mine else 0; w = (save or {}).get('w'); have = w.get('gems') if isinstance(w, dict) else 0
     try:
         if price and not (isinstance(have, int) and have >= price): raise Oops('gems', 'A new name costs %d Gems.' % price)
@@ -260,7 +671,7 @@ def op_rename(b, ip):
         if mine and new != old: todo.append(['DEL', old])
         db(*todo)
     finally: db(['DEL', 'k:' + pid])
-    return {'name': name, 'price': price, 'rev': save['rev'] if save else 0}
+    return {'name': name, 'price': price, 'rev': save['rev'] if save else 0, 'save': save if save and 'q' in save else None}
 
 
 def op_delete(b, ip):
@@ -301,12 +712,12 @@ def op_enter(b, ip):
     old_names(); key = name_key(name); limit('pass', key, 20, 900); no = Oops('wrong', 'This name and password do not belong together.', 401)
     p = db(['GET', key])[0]
     if not p: raise no
-    raw, kept, save = db(['GET', 'u:' + p], ['GET', 'b:' + p], ['GET', 's:' + p]); u = load(raw)
+    raw, pw, save = db(['GET', 'u:' + p], ['GET', 'b:' + p], ['GET', 's:' + p]); u = load(raw)
     if not u: raise no
-    if not kept: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
-    if not hmac.compare_digest(kept, scramble(unicodedata.normalize('NFKC', v), bytes.fromhex(kept.split('$')[0]))): raise no
+    if not pw: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
+    if not hmac.compare_digest(pw, scramble(unicodedata.normalize('NFKC', v), bytes.fromhex(pw.split('$')[0]))): raise no
     no_ban(u)
-    secret = code(16); db(['LPUSH', 'h:' + p, digest(secret)], ['LTRIM', 'h:' + p, 0, CODES - 1], poke(p, 'S')); u['id'] = p; return dict(hello(u, load(save), b.get('kit') == 2), secret=secret)
+    secret = code(16); db(['LPUSH', 'h:' + p, digest(secret)], ['LTRIM', 'h:' + p, 0, CODES - 1], poke(p, 'S')); u['id'] = p; return dict(hello(u, kept(p, load(save), b), b.get('kit') in (2, 3)), secret=secret)
 
 
 def op_password(b, ip):
@@ -549,7 +960,7 @@ def op_profile(b, ip):
     if not is_id(p): raise no
     limit('page', me, 120, 600); (x, a, w, on, bell, save, z), n, both, nick = db(['MGET', *[k + p for k in ('u:', 'a:', 'w:', 't:', 'j:', 's:')], 'z:%s:%s' % (p, me)], ['SCARD', 'f:' + p], ['SINTER', 'f:' + me, 'f:' + p], ['HGET', 'N:' + me, p]); x = load(x)
     if not x or z == '2' or banned(x) and p != me: raise no
-    s = load(save) or {}; part = lambda s, k: s[k] if isinstance(s.get(k), dict) else {}; f = {i: num(part(s, 'found').get(i), 0, 9999) for i in CARDS}; f = {i: v for i, v in f.items() if v}; team = part(s, 'x').get('team'); team = [i for i in team if isinstance(i, str) and i in f][:3] if isinstance(team, list) else []          # a save comes from the player's phone, so nothing in it is trusted
+    s = load(save) or {}; part = lambda s, k: s[k] if isinstance(s.get(k), dict) else {}; f = {i: num(part(s, 'found').get(i), 0, 9999) for i in CARDS}; f = {i: v for i, v in f.items() if v}; team = part(s, 'x').get('team'); team = [i for i in team if isinstance(i, str) and i in f][:3] if isinstance(team, list) else []          # a save from before version 37 comes from the player's phone, so nothing in it is trusted
     top = team if len(team) == 3 else sorted(f, key=lambda i: -STARS[CARDS[i][0]] - 0.5 * (CARDS[i][0] == 'special'))[:3]; pal = p in (F or [])
     return dict(card(p, x, a, w), rel='me' if p == me else rel(p, F, I, O), nick=nick or '', friends=n, both=0 if p == me else len(both or []), at=x.get('at', 0), found=len(f), of=len(CARDS), opened=sum(f.values()), top=top,
         on=bool(on) and pal, ago=max(0, int(now() - (load(a) or (0,))[0])) if pal and a else None, bell=bool(bell) and pal and bool(push_key()))
@@ -573,6 +984,8 @@ def op_gift(b, ip):
         if int(count or 0) >= GIFTS_DAY: raise Oops('many', 'You can send %d gifts a day. Try again tomorrow.' % GIFTS_DAY)
         if len(box) >= GIFT_BOX: raise Oops('many', name + ' has many gifts waiting. Try again when some are open.')
         part = lambda s, k: s[k] if isinstance((s or {}).get(k), dict) else {}; whole = lambda v: v if type(v) is int and v > 0 else 0; w, inv, x, f = (part(save, k) for k in ('w', 'inv', 'x', 'found')); own = x.get('own') if isinstance(x.get('own'), list) else []; g = {'kaudi': 0, 'gems': 0, 'eggs': {}}
+        ours = 'q' in (save or {})          # False: a phone from before version 37 tidies up itself
+        if ours: t = save['p']['t'] = max(ms(), save['p']['t']); arrive(save, t); settle(save, t)
         if whole(w.get('gems')) < GIFT_GEMS: raise Oops('gems', 'Sending a gift costs %d Gems.' % GIFT_GEMS)
         if what == 'egg':
             if it not in STARS or it == 'special': raise Oops('rare', 'Special eggs cannot be given away.')
@@ -594,6 +1007,7 @@ def op_gift(b, ip):
             if part(theirs, 'found').get(it) or any(y.get('char') == it for y in box): raise Oops('has', name + ' already has this character.')
             del f[it]; g['char'] = it
         else: raise bad
+        if ours: moves_out(save, g.get('char', ''), g.get('piece', ''))
         w['gems'] -= GIFT_GEMS; save['rev'] += 5; t = int(now()); g.update(id=gid, note=text, by=u['name'], at=t, until=t + 365 * 86400); g['from'] = me          # 5: ahead of anything the phone changes in the same moment
         db(['SET', 'G:' + gid, me + p, 'EX', 7 * 86400], ['SET', 's:' + me, dump(save)], ['HSET', 'g:' + p, gid, dump(g)], ['INCR', day], ['EXPIRE', day, 86400], poke(p, 'T'))
     finally: db(['DEL', 'k:' + me])
@@ -767,7 +1181,7 @@ def start_duel(a, z):
 
 
 def ticket(b, u, save):
-    lv = b.get('lv'); return {'id': u['id'], 'name': u['name'], 'lv': max(1, min(999, lv)) if isinstance(lv, int) else 1, 'team': make_team(b.get('team'), save), 't': now()}
+    return {'id': u['id'], 'name': u['name'], 'lv': level(save), 'team': make_team(b.get('team'), save), 't': now()}
 
 
 def called(pid):
@@ -963,7 +1377,7 @@ def adm_players(b, me):
 
 
 def adm_player(b, me):
-    p, u = target(b); safe = is_boss(p, u); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save comes from the player's phone, so nothing in it is trusted
+    p, u = target(b); safe = is_boss(p, u); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save from before version 37 comes from the player's phone, so nothing in it is trusted
     t, lv = load(a) or (0, 1); f, x = part('found'), part('x')
     return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': safe, 'ban': banned(u), 'seen': t, 'lv': lv, 'on': (bool(on) or now() - t < 300) and not banned(u), 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'xp': num(x.get('xp')),
         'found': {i: num(f.get(i)) for i in CARDS if num(f.get(i))}, 'eggs': {r: num(part('inv').get(r)) for r in STARS if num(part('inv').get(r))}, 'gifts': [g for g in map(load, pairs(box).values()) if g['until'] > now() and 'from' not in g]}          # gifts between friends are their own business
