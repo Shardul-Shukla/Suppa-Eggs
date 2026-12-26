@@ -518,13 +518,13 @@ def pulse(me, V, asks, F, chat):
     """Says that this player is here, and what is new. chat: the friend whose chat is open on the screen."""
     v, F = pairs(V), F or []; chat = chat if chat in F else None; new = [k[1:] for k in v if k[0] == 'm' and k[1:] in F and k[1:] != chat]
     calls = {k[1:]: load(d) for k, d in v.items() if k[0] == 'd' and k[1:] in F}; old = ['d' + p for p, d in calls.items() if now() - d['t'] > INVITE] + (['m' + chat] if chat and 'm' + chat in v else [])
-    ask = {'t': ['MGET', *['t:' + p for p in F]] if F else 0, 'u': ['MGET', *['u:' + p for p in new]] if new else 0, 'x': ['LRANGE', chat_key(me, chat), 0, CHAT_MOST - 1] if chat else 0, 'v': ['HDEL', 'v:' + me, *old] if old else 0}; ask = {k: c for k, c in ask.items() if c}          # only what is needed, every command counts
+    ask = {'t': ['MGET', *['t:' + p for p in F]] if F else 0, 'u': ['MGET', *['u:' + p for p in new]] if new else 0, 'x': ['LRANGE', chat_key(me, chat), 0, CHAT_MOST - 1] if chat else 0, 'v': ['HDEL', 'v:' + me, *old] if old else 0, 'p': poke(chat) if 'm%s' % chat in old else 0, 'c': ['HGET', 'v:' + chat, 'm' + me] if chat else 0}; ask = {k: c for k, c in ask.items() if c}          # only what is needed, every command counts
     ask = {**({'here': ['SET', 't:' + me, 1, 'EX', ONLINE, 'GET']} if F else {}), **ask}; out = dict(zip(ask, db(*ask.values()) if ask else []));          # without friends nobody needs to know
-    on = [p for p, o in zip(F, out.get('t') or []) if o]
+    on = [p for p, o in zip(F, out.get('t') or []) if o]; talk = [load(m) for m in out.get('x') or []]; mine = [m[3] for m in talk if m[0] == me]; wait = set(mine[:int(out.get('c') or 0)])          # newest first. What the friend has not opened yet are my newest messages, as many as their unread count says
     if on and not out.get('here'): db(*[poke(p) for p in on])          # just came in: friends who play now see it soon
     return {'friends': len(F), 'on': on, 'asks': asks, 'new': [{'id': p, 'name': load(n)['name'], 'n': int(v['m' + p])} for p, n in zip(new, out.get('u') or []) if n],
         'duels': [{'id': p, 'name': d['name'], 'room': d['room']} for p, d in calls.items() if 'd' + p not in old],
-        'chat': {'id': chat, 'on': chat in on, 'list': [{'me': m[0] == me, 't': m[1], 'text': m[2], 'key': m[3]} for m in map(load, reversed(out['x'] or []))]} if chat else None}
+        'chat': {'id': chat, 'on': chat in on, 'list': [{'me': m[0] == me, 't': m[1], 'text': m[2], 'key': m[3], **({'seen': m[3] not in wait} if m[0] == me else {})} for m in reversed(talk)]} if chat else None}
 
 
 def op_beat(b, ip):

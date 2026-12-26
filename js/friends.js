@@ -114,9 +114,15 @@ SUP.makeFriends = (g, n) => {
   }
   function stat(on) { const s = q('#chOn'); s.textContent = on ? 'Online now' : bells ? 'Not online. They get a notification.' : 'Not online. Your message waits here for them.'; s.classList.toggle('on', on); q('#chDuel').hidden = !on && !bells; }
   function drawChat(c) {
-    const log = q('#chLog'); if (!c) { list(); return; } stat(c.on); const s = c.list.map(m => m.key).join(); if (s === sig && !log.querySelector('.ch-none')) return; if (sig && s !== sig && !c.list[c.list.length - 1].me) { AU.tick(); talked = Date.now(); } sig = s;
+    const log = q('#chLog'); if (!c) { list(); return; } stat(c.on); const s = c.list.map(m => m.key).join(); if (s === sig && !log.querySelector('.ch-none')) { ticks(log, c); return; } if (sig && s !== sig && !c.list[c.list.length - 1].me) { AU.tick(); talked = Date.now(); } sig = s;
     const low = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !log.querySelector('.ch-m'), day = t => new Date(t * 1000).toDateString(), time = t => (day(t) === new Date().toDateString() ? '' : new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ') + new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    log.innerHTML = c.list.length ? c.list.map(m => '<div class="ch-m' + (m.me ? ' me' : '') + '">' + esc(m.text) + '<small>' + time(m.t) + '</small></div>').join('') : '<p class="ch-none">Say hi! Only the two of you see this chat.</p>'; if (low) log.scrollTop = log.scrollHeight;
+    log.innerHTML = c.list.length ? c.list.map(m => '<div class="ch-m' + (m.me ? ' me' : '') + '">' + esc(m.text) + '<small>' + time(m.t) + (m.me ? '<span class="ch-tk"></span>' : '') + '</small></div>').join('') : '<p class="ch-none">Say hi! Only the two of you see this chat.</p>'; ticks(log, c); if (low) log.scrollTop = log.scrollHeight;
+  }
+  function ticks(log, c) {                               // one tick: sent. Two blue ones: the friend had it on the screen. The newest also says it in words
+    const M = c.list.filter(m => m.me); log.querySelectorAll('.ch-tk').forEach((x, i, all) => {
+      const s = M[i].seen ? 'Seen' : 'Sent'; if (x.dataset.s === s) return; x.dataset.s = s; x.classList.toggle('seen', s === 'Seen');
+      x.innerHTML = '<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M2 6.5 5.5 10 13 2"/>' + (M[i].seen ? '<path d="M9.5 9 10.5 10 18 2"/>' : '') + '</svg><span' + (i === all.length - 1 ? '' : ' class="sr"') + '>' + s + '</span>';
+    });
   }
 
   return { paint, start, list };
