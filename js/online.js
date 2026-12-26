@@ -37,7 +37,7 @@ SUP.makeOnline = g => {
   function told(mark) {                                  // another phone with this ID: S, it just logged in and wants the newest save. T, a newer save is there
     if (!me || paying) return; if (mark === 'S') push(true).catch(() => {}); else ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   }
-  function gone(id) { if (!me || me.id !== id) return; me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or got a new password on another device
+  function gone(id) { if (!me || me.id !== id) return; me = null; bell.drop(); g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or got a new password on another device
   function connect() { sent = -1; sentBig = ''; STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (wake) wake(); return; }
@@ -112,11 +112,11 @@ SUP.makeOnline = g => {
     openDlg('Log out', '<div class="win"><h3>Log out?</h3><p>Your game stays saved online. You come back with your ID name <b>' + esc(me.name) + '</b> and your password.</p><p class="id-say" id="idSay" role="status">Not sure about your password? Change it before you log out.</p><div class="dlg-foot"><button class="btn" type="button" id="idOut">Log out</button><button class="btn" type="button" id="idNewPass">Change password</button><button class="btn primary" type="button" id="dClose">Stay</button></div></div>');
     onDlg('#dClose', () => g.openMe()).focus(); onDlg('#idNewPass', () => askPass(askOut));
     onDlg('#idOut', async e => { const b = e.currentTarget; busy(b, true); try { await push(); } catch (x) { if (b.isConnected) { busy(b, false); fail({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); AU.bad(); } return; }
-      if (!me || !b.isConnected) return; me = null; g.lsSet(KEY, ''); g.lsSet(ASKED, ''); g.startOver(); });
+      if (!me || !b.isConnected) return; if (bell.state() === 'on') await call('tune', { off: true }, 4000).catch(() => {}); await bell.drop(); if (!me) return; me = null; g.lsSet(KEY, ''); g.lsSet(ASKED, ''); g.startOver(); });
   }
   function askDelete() {
     openDlg('Delete my ID', '<div class="win"><h3>Delete your ID?</h3><p>Your ID, password, friends and online save are deleted for good. Your name is free again, so another player can take it. The game on this device stays.</p><p class="id-say" id="idSay" role="status"></p><div class="dlg-foot"><button class="btn" type="button" id="idDel">Delete for good</button><button class="btn primary" type="button" id="dClose">Keep it</button></div></div>'); onDlg('#dClose', () => g.openMe()).focus();
-    onDlg('#idDel', async e => { const b = e.currentTarget; busy(b, true); try { await call('delete'); me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.lsSet(ASKED, g.today()); g.saveProgress(); g.changed(); dlg.close(); toast('Your ID was deleted'); } catch (x) { busy(b, false); fail(x); AU.bad(); } });
+    onDlg('#idDel', async e => { const b = e.currentTarget; busy(b, true); try { await call('delete'); me = null; bell.drop(); g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.lsSet(ASKED, g.today()); g.saveProgress(); g.changed(); dlg.close(); toast('Your ID was deleted'); } catch (x) { busy(b, false); fail(x); AU.bad(); } });
   }
   async function welcome(isNew) {                         // a new player makes an ID before the first egg. Everybody else without one is asked at the start, when the server answers
     if (me) { if (me.pass === false && !dlg.open && navigator.onLine !== false && g.lsGet(ASKED) !== g.today()) { g.lsSet(ASKED, g.today()); askPass(() => dlg.close()); } return; }          // an ID from before there were passwords
@@ -164,10 +164,10 @@ SUP.makeOnline = g => {
   /* ---------- a duel with a friend, without typing a code ---------- */
   function invite(p) {
     g.pickFor(async team => {
-      let room = ''; const n = waiting('Waiting for ' + esc(p.name), '<div class="wobble on-egg">' + g.egg + '</div><p id="onTxt">Your friend gets the invitation in a few seconds.</p>', () => room), t0 = Date.now();
+      let room = ''; const n = waiting('Waiting for ' + esc(p.name), '<div class="wobble on-egg">' + g.egg + '</div><p id="onTxt">' + (p.on ? 'Your friend gets the invitation in a few seconds.' : 'Your friend gets a notification. The invitation stands for 5 minutes.') + '</p>', () => room), t0 = Date.now();
       try { await push(); const r = await call('invite', { friend: p.id, team: g.ids(team), lv: g.level() }); if (r.duel) { if (n === turn) begin(r.duel, team); else call('duel', { duel: r.duel, quit: true }).catch(() => {}); return; } room = r.room; } catch (x) { if (n === turn) { turn++; g.setStop(null); fail(x); AU.bad(); } return; }
       if (n !== turn) { call('leave', { room }).catch(() => {}); return; }
-      poll(n, 2500, async () => { const r = await call('wait', { room }); if (r.no) throw { code: 'no', text: p.name + ' cannot play right now.' }; if (Date.now() - t0 > 45000 && q('#onTxt')) q('#onTxt').textContent = p.name + ' has not answered yet and may be in the middle of a game.'; return r; }, d => begin(d, team));
+      poll(n, 2500, async () => { const r = await call('wait', { room }); if (r.no) throw { code: 'no', text: p.name + ' cannot play right now.' }; if (r.duel) return r; if (Date.now() - t0 > 300000) throw { code: 'no', text: p.name + ' did not answer. Try again later.' }; if (p.on && Date.now() - t0 > 45000 && q('#onTxt')) q('#onTxt').textContent = p.name + ' has not answered yet and may be in the middle of a game.'; return r; }, d => begin(d, team));
     });
   }
   function accept(d) {                                   // d: the invitation { id, name, room }
@@ -191,7 +191,7 @@ SUP.makeOnline = g => {
     }
   }
 
-  const pals = SUP.makeFriends(g, { me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told });
+  const bell = SUP.makeBell(g, { me: () => me, call }), pals = SUP.makeFriends(g, { bell, me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told });
   return { me: () => me, pals, ref, connect, ready, push, told, welcome, askKeep, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
 };
 })();

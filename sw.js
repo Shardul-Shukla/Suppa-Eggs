@@ -1,9 +1,9 @@
 /* Offline support: always try the network first so updates arrive at once, fall back to the saved copy when offline. */
-const CACHE = 'supeggs-v31';
-const FILES = ['./', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css', 'js/config.js', 'js/characters.js', 'js/outfits.js', 'js/cafe.js', 'js/duel.js', 'js/friends.js', 'js/online.js', 'js/minigames.js', 'js/game.js', 'vendor/three.min.js',
+const CACHE = 'supeggs-v32', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
+const FILES = ['./', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css', 'js/config.js', 'js/characters.js', 'js/outfits.js', 'js/cafe.js', 'js/duel.js', 'js/friends.js', 'js/bell.js', 'js/online.js', 'js/minigames.js', 'js/game.js', 'vendor/three.min.js',
   'fonts/lilita-one.woff2', 'fonts/nunito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== BELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
@@ -11,3 +11,13 @@ self.addEventListener('fetch', e => {
     return r;
   }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
 });
+/* Notifications. The push is empty, our own server says what it is about. */
+const SAYS = { say: 'sent you a message', ask: 'wants to be your friend', duel: 'wants to duel you! The invitation stands for 5 minutes.' };
+async function rang() {
+  const tabs = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(t => t.visibilityState === 'visible'); tabs.forEach(t => t.postMessage('news'));
+  const sub = await self.registration.pushManager.getSubscription().catch(() => null); if (tabs.length && !(sub && sub.endpoint.includes('.push.apple.com/'))) return;          // the open game shows it by itself
+  let n = {}; try { const c = await (await caches.open(BELL)).match('/bell'); if (c) n = await (await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op: 'bell' }, await c.json())) })).json(); } catch (_) {}
+  const known = n.ok && SAYS[n.kind]; await self.registration.showNotification(known ? n.name : 'SupEggs', { body: known || 'Something new is waiting for you.', tag: 'supeggs-' + (known ? n.kind + n.from : 'news'), renotify: n.kind === 'duel', icon: 'icons/icon-192.png', badge: 'icons/icon-192.png' });
+}
+self.addEventListener('push', e => e.waitUntil(rang()));
+self.addEventListener('notificationclick', e => { e.notification.close(); e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ts => { const t = ts[0]; if (!t) return self.clients.openWindow('./#friends'); t.postMessage('open'); return t.focus(); })); });
