@@ -1,4 +1,4 @@
-/* Online: the player's ID, friends, the copy of the save on the server, and duels against real players.
+/* Online: the player's ID, the copy of the save on the server, and duels against real players. Friends and chat are in friends.js.
    The server is api/index.py. Without it, or without internet, the game plays on alone and nothing here gets in the way.
    g: everything this needs from game.js, see the call of SUP.makeOnline there. */
 (() => { 'use strict';
@@ -115,20 +115,6 @@ SUP.makeOnline = g => {
     if (me || dlg.open || navigator.onLine === false || !isNew && g.lsGet(ASKED) === g.today()) return; if (!isNew && !(await ready(4000)) || dlg.open || me) return; askNew(isNew, null, true);
   }
 
-  /* ---------- friends: add somebody by name, and they say yes ---------- */
-  const ago = s => (s < 600 ? 'Playing now' : s < 5400 ? 'Played ' + Math.round(s / 60) + ' minutes ago' : s < 129600 ? 'Played ' + Math.round(s / 3600) + ' hours ago' : 'Played ' + Math.round(s / 86400) + ' days ago');
-  async function friends() {
-    openDlg('Friends', '<div class="panel-head"><h3>Friends</h3><button class="btn quiet" type="button" id="dClose">Back</button></div><p class="sub">Friends can add you with your ID name, <b>' + esc(me.name) + '</b>.</p><form class="fr-add id-name" id="frForm"><label for="frId">Add a friend</label><div><input id="frId" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" placeholder="Their ID name"><button class="btn primary" type="submit" id="frGo">Add</button></div></form><p class="id-say" id="idSay" role="status"></p><div id="frList"><p class="sub">Loading…</p></div>');
-    onDlg('#dClose', () => g.openMe()); dlg.scrollTop = 0; const box = q('#frList'), say = (t, good) => { const s = q('#idSay'); s.textContent = t; s.className = 'id-say' + (good ? ' fine' : ''); };
-    const row = (p, small, btns) => '<li><i>' + p.lv + '</i><span><b>' + esc(p.name) + '</b><small>' + small + '</small></span>' + btns.map(b => '<button class="btn ' + (b[2] || 'quiet') + '" type="button" data-op="' + b[0] + '" data-id="' + p.id + '" aria-label="' + b[1] + ': ' + esc(p.name) + '">' + b[1] + '</button>').join('') + '</li>', part = (t, L) => (L.length ? '<h4>' + t + '</h4><ul class="fr">' + L.join('') + '</ul>' : '');
-    const draw = r => { me.asks = r.asks.length; keep(); g.changed(); if (!box.isConnected) return; box.innerHTML = part('Friend requests', r.asks.map(p => row(p, 'Wants to be your friend', [['accept', 'Accept', 'primary'], ['unfriend', 'No']])))
-      + (r.friends.length ? part('Your friends, ' + r.friends.length + ' of ' + r.most, r.friends.map(p => row(p, (p.ago === null ? '' : ago(p.ago) + '. ') + p.wins + (p.wins === 1 ? ' duel win' : ' duel wins'), [['ask', 'Remove']]))) : '<p class="sub">No friends yet. Ask a friend for their ID name, or tell them yours.</p>') + part('Waiting for an answer', r.sent.map(p => row(p, 'Has not answered yet', [['unfriend', 'Take back']]))); };
-    const go = async (b, op, data, done) => { busy(b, true); try { const r = await call(op, data); draw(r); if (box.isConnected) done(r); } catch (x) { if (x.code === 'auth') { dlg.close(); gone(me && me.id); return; } if (box.isConnected) { busy(b, false); fail(x); AU.bad(); } } };
-    q('#frForm').addEventListener('submit', e => { e.preventDefault(); const b = q('#frGo'), i = q('#frId'), v = i.value.trim(); if (b.disabled) return; if (v.length < 2) { fail({ text: 'Type the ID name of your friend.' }); return; } go(b, 'befriend', { name: v }, r => { busy(b, false); i.value = ''; AU.good(); say(r.now ? 'You and ' + r.name + ' are friends now!' : 'Request sent to ' + r.name + '.', true); }); });
-    box.addEventListener('click', e => { const b = e.target.closest('button[data-op]'); if (!b || b.disabled) return; if (b.dataset.op === 'ask') { b.dataset.op = 'unfriend'; b.textContent = 'Sure?'; b.classList.add('sure'); return; } go(b, b.dataset.op, { friend: b.dataset.id }, () => { if (b.dataset.op === 'accept') { AU.reveal(2); say('You are friends now!', true); } else say(''); }); });
-    try { draw(await call('friends')); } catch (x) { if (x.code === 'auth') { dlg.close(); gone(me && me.id); return; } if (box.isConnected) { box.textContent = ''; fail(x); } }
-  }
-
   /* ---------- finding somebody to duel ---------- */
   let turn = 0;                                          // goes up with every new screen, so an old search stops by itself
   function lobby(team) {
@@ -158,6 +144,22 @@ SUP.makeOnline = g => {
     poll(n, 2500, () => call('wait'), d => begin(d, team));
   }
 
+  /* ---------- a duel with a friend, without typing a code ---------- */
+  function invite(p) {
+    g.pickFor(async team => {
+      let room = ''; const n = waiting('Waiting for ' + esc(p.name), '<div class="wobble on-egg">' + g.egg + '</div><p id="onTxt">Your friend gets the invitation in a few seconds.</p>', () => room), t0 = Date.now();
+      try { await push(); const r = await call('invite', { friend: p.id, team: g.ids(team), lv: g.level() }); if (r.duel) { if (n === turn) begin(r.duel, team); else call('duel', { duel: r.duel, quit: true }).catch(() => {}); return; } room = r.room; } catch (x) { if (n === turn) { turn++; g.setStop(null); fail(x); AU.bad(); } return; }
+      if (n !== turn) { call('leave', { room }).catch(() => {}); return; }
+      poll(n, 2500, async () => { const r = await call('wait', { room }); if (r.no) throw { code: 'no', text: p.name + ' cannot play right now.' }; if (Date.now() - t0 > 45000 && q('#onTxt')) q('#onTxt').textContent = p.name + ' has not answered yet and may be in the middle of a game.'; return r; }, d => begin(d, team));
+    });
+  }
+  function accept(d) {                                   // d: the invitation { id, name, room }
+    g.pickFor(async team => {
+      const n = waiting('Starting the duel', '<div class="wobble on-egg">' + g.egg + '</div><p>Against ' + esc(d.name) + '</p>', () => '');
+      try { await push(); const r = await call('join', { team: g.ids(team), lv: g.level(), room: d.room }); if (n === turn && dlg.open) begin(r.duel, team); else call('duel', { duel: r.duel, quit: true }).catch(() => {}); } catch (x) { if (n === turn) { turn++; g.setStop(null); fail(x.code === 'room' ? { text: d.name + ' is not waiting any more.' } : x); AU.bad(); } }
+    });
+  }
+
   /* ---------- the duel itself. Both sides ask the server what happened, and the fights are drawn by duel.js ---------- */
   async function begin(duel, team) {
     const n = ++turn; g.setStop(null); let view; for (let i = 0; !view; i++) { try { view = await call('duel', { duel }); } catch (e) { if (n !== turn) return; if (i > 4 || e.code !== 'net') { fail(e); return; } await wait(700); } } if (n !== turn) return;
@@ -172,6 +174,7 @@ SUP.makeOnline = g => {
     }
   }
 
-  return { me: () => me, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, askPass, friends, copy, lobby, esc, call };
+  const pals = SUP.makeFriends(g, { me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready });
+  return { me: () => me, pals, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
 };
 })();
