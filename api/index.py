@@ -3,7 +3,8 @@ One address, POST /api, with {"op": "..."} and JSON back. It only uses Python's 
 Everything is kept in a Redis database (Upstash through Vercel). Without one it answers "off", and the game simply plays offline.
 No emails or real names: a player logs in with a name nobody else has and a password, of which only a slow, salted hash is kept.
 Inside, a player is a User ID that never changes. Players never see it. A logged in game holds a secret code of its own, and of that also only a hash is kept.
-What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent, b: the password, h: the codes of the other logged in devices.
+What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent, b: the password, h: the codes of the other logged in devices,
+t: is playing right now (goes away by itself), v: news for the player, m<id> unread messages and d<id> an invitation to duel. x:<id>:<id> is the chat of two friends.
 And n:<name> says which User ID has that name.
 """
 import hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
@@ -20,6 +21,8 @@ NAME_GEMS = 5                                     # price of a new name, the sam
 XP_BASE, XP_STEP, XP_MAX = 20, 10, 100            # the player's level, the same as player in js/config.js
 CODES = 10                                        # how many devices stay logged in next to the first one, the oldest is logged out first
 FRIENDS, ASKS, ASK_AGAIN = 50, 30, 7 * 86400      # most friends, most open requests, and how long a declined player has to wait
+ONLINE, INVITE = 75, 300                          # seconds after its last sign a game counts as closed, and how long an invitation to duel stands
+CHAT_MOST, CHAT_LIFE, CHAT_LEN = 50, 7 * 86400, 140          # messages kept per chat, for how long after the last one, and letters per message
 # rarity, HP, Attack, Defense, Speed. The same numbers as in js/characters.js, tools/check_server.py compares them
 CARDS = {
     'mossle': ('common', 48, 14, 10, 8), 'pebblo': ('common', 58, 10, 18, 4), 'dotty': ('common', 46, 15, 9, 14), 'nibbin': ('common', 40, 16, 7, 20), 'baku': ('common', 54, 13, 13, 7),
@@ -220,8 +223,8 @@ def op_rename(b, ip):
 
 def op_delete(b, ip):
     u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
-    db(*([['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
+    db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
 
@@ -271,14 +274,14 @@ def op_password(b, ip):
 # ---------- friends ----------
 def op_friends(b, ip):
     """Friends, the players who ask to be one, and the ones still to answer."""
-    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); me, ids = u['id'], sorted({*F, *I, *O}); L = {}
+    u, F, I, O, V = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:'), ('HGETALL', 'v:')); V = pairs(V); me, ids = u['id'], sorted({*F, *I, *O}); L = {}
     if ids:
-        names, was, wins = db(['MGET', *['u:' + p for p in ids]], ['MGET', *['a:' + p for p in ids]], ['MGET', *['w:' + p for p in ids]])
-        for p, n, a, w in zip(ids, names, was, wins):
-            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None}          # only friends see when somebody last played
+        names, was, wins, on = db(*[['MGET', *[k + p for p in ids]] for k in ('u:', 'a:', 'w:', 't:')])
+        for p, n, a, w, o in zip(ids, names, was, wins, on):
+            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'new': int(V.get('m' + p, 0))}          # only friends see if somebody plays now, or when they last did
         lost = [p for p in ids if p not in L]
         if lost: db(*[['SREM', k + me, *lost] for k in ('f:', 'i:', 'o:')])
-    pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
+    pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (not x['new'], not x['on'], x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
 
 
 def other(b, me):
@@ -321,10 +324,78 @@ def op_accept(b, ip):
 
 
 def op_unfriend(b, ip):
-    """Ends a friendship, says no to a request, or takes one back."""
+    """Ends a friendship, says no to a request, or takes one back. With block, this player cannot ask again."""
     u, = signed(b); me = u['id']; p = other(b, me); asked = db(['SREM', 'i:' + me, p], ['SREM', 'o:' + p, me], ['SREM', 'f:' + me, p], ['SREM', 'f:' + p, me], ['SREM', 'o:' + me, p], ['SREM', 'i:' + p, me])[0]
-    if asked: db(['SET', 'z:%s:%s' % (me, p), 1, 'EX', ASK_AGAIN])
-    return op_friends(b, ip)
+    block = b.get('block') is True; db(*unchat(me, p), *([['SET', 'z:%s:%s' % (me, p), 1, 'EX', 365 * 86400 if block else ASK_AGAIN]] if asked or block else [])); return op_friends(b, ip)
+
+
+# ---------- who is online, chat, and invitations to duel ----------
+CHAT_BAD = tuple(w for w in BAD_NAMES if w not in ('admin', 'supeggs'))
+CHAT_NO = re.compile(r'https?:|www\.|\b[\w-]+\.(?:com|net|org|io|gg|xyz|app|ly)\b|\b[\w-]+\.(?:in|me|co|be)/|\S+@\S+\.\w|(?:\d[\s().+-]*){8,}', re.I)
+
+
+def pairs(flat): return {flat[i]: flat[i + 1] for i in range(0, len(flat or []), 2)}
+def chat_key(a, z): return 'x:%s:%s' % tuple(sorted((a, z)))
+def unchat(a, z): return [['DEL', chat_key(a, z)], ['HDEL', 'v:' + a, 'm' + z, 'd' + z], ['HDEL', 'v:' + z, 'm' + a, 'd' + a]]
+
+
+def clean_text(v):
+    """Friends only, but children may play: no links, addresses or phone numbers, and rude words turn into stars."""
+    v = unicodedata.normalize('NFKC', v) if isinstance(v, str) and len(v) <= 1000 else ''
+    v = ' '.join(''.join(ch if unicodedata.category(ch)[0] != 'C' or ch == '\u200d' else ' ' for ch in v).split())
+    if not v: raise Oops('text', 'Write something first.')
+    if len(v) > CHAT_LEN: raise Oops('text', 'Use at most %d letters.' % CHAT_LEN)
+    if CHAT_NO.search(v): raise Oops('text', 'To keep everybody safe, links, email addresses and phone numbers cannot be sent.')
+    return re.sub(r'[\w@$]+', lambda m: '***' if m[0].lower().translate(str.maketrans('013457@$', 'oieastas')).startswith(CHAT_BAD) else m[0], v)
+
+
+def pulse(me, V, asks, F, chat):
+    """Says that this player is here, and what is new. chat: the friend whose chat is open on the screen."""
+    v, F = pairs(V), F or []; chat = chat if chat in F else None; new = [k[1:] for k in v if k[0] == 'm' and k[1:] in F and k[1:] != chat]
+    calls = {k[1:]: load(d) for k, d in v.items() if k[0] == 'd' and k[1:] in F}; old = ['d' + p for p, d in calls.items() if now() - d['t'] > INVITE] + (['m' + chat] if chat and 'm' + chat in v else [])
+    ask = {'t': ['MGET', *['t:' + p for p in F]] if F else 0, 'u': ['MGET', *['u:' + p for p in new]] if new else 0, 'x': ['LRANGE', chat_key(me, chat), 0, CHAT_MOST - 1] if chat else 0, 'v': ['HDEL', 'v:' + me, *old] if old else 0}; ask = {k: c for k, c in ask.items() if c}          # only what is needed, every command counts
+    out = dict(zip(ask, db(['SET', 't:' + me, 1, 'EX', ONLINE], *ask.values())[1:])); on = [p for p, o in zip(F, out.get('t') or []) if o]
+    return {'on': on, 'asks': asks, 'new': [{'id': p, 'name': load(n)['name'], 'n': int(v['m' + p])} for p, n in zip(new, out.get('u') or []) if n],
+        'duels': [{'id': p, 'name': d['name'], 'room': d['room']} for p, d in calls.items() if 'd' + p not in old],
+        'chat': {'id': chat, 'on': chat in on, 'list': [{'me': m[0] == me, 't': m[1], 'text': m[2], 'key': m[3]} for m in map(load, reversed(out['x'] or []))]} if chat else None}
+
+
+def op_beat(b, ip):
+    """Every game that is open sends this now and then. off: it was just closed."""
+    u, V, asks, F = signed(b, ('HGETALL', 'v:'), ('SCARD', 'i:'), ('SMEMBERS', 'f:'))
+    if b.get('off'): db(['DEL', 't:' + u['id']]); return {}
+    return pulse(u['id'], V, asks, F, b.get('chat'))
+
+
+def op_say(b, ip):
+    """A message to a friend. key: the game's own mark, so sending again after a lost answer never doubles it."""
+    u, V, asks, F = signed(b, ('HGETALL', 'v:'), ('SCARD', 'i:'), ('SMEMBERS', 'f:')); me, p, key = u['id'], b.get('friend'), b.get('key')
+    if p not in (F or []): raise Oops('friend', 'You are not friends any more.')
+    text = clean_text(b.get('text')); key = key if isinstance(key, str) and re.fullmatch(r'\w{4,16}', key) else code(8); limit('say', me, 30, 60); k = chat_key(me, p)
+    if not any(m[0] == me and m[3] == key for m in map(load, db(['LRANGE', k, 0, 9])[0] or [])):
+        db(['LPUSH', k, dump([me, int(now()), text, key])], ['LTRIM', k, 0, CHAT_MOST - 1], ['EXPIRE', k, CHAT_LIFE], ['HINCRBY', 'v:' + p, 'm' + me, 1], ['EXPIRE', 'v:' + p, CHAT_LIFE])
+    return pulse(me, V, asks, F, p)
+
+
+def op_invite(b, ip):
+    """Asks a friend who is online to duel. It is a room only this friend can enter. When both ask each other, the duel starts."""
+    u, save, V, F = signed(b, ('GET', 's:'), ('HGETALL', 'v:'), ('SMEMBERS', 'f:')); p = b.get('friend')
+    if p not in (F or []): raise Oops('friend', 'You are not friends any more.')
+    limit('invite', u['id'], 20, 600); me = ticket(b, u, load(save)); raw, on, theirs = db(['GET', 'u:' + p], ['EXISTS', 't:' + p], ['GET', 's:' + p]); name = load(raw)['name']; got = load(pairs(V).get('d' + p))
+    if got and now() - got['t'] <= INVITE:
+        host = load(db(['GETDEL', 'c:' + got['room']])[0]); db(['HDEL', 'v:' + u['id'], 'd' + p])
+        if host:
+            db(['DEL', 'm:' + u['id']]); d = start_duel(me, host)
+            if d: return {'duel': d}
+    if not on: raise Oops('away', name + ' is not online any more.')
+    if sum(i in CARDS for i in (load(theirs) or {}).get('found') or {}) < 3: raise Oops('team', name + ' needs 3 characters before you can duel.')
+    c = make_room(dict(me, to=p)); db(['HSET', 'v:' + p, 'd' + u['id'], dump({'room': c, 'name': u['name'], 't': int(now())})], ['EXPIRE', 'v:' + p, CHAT_LIFE]); return {'room': c, 'duel': None}
+
+
+def op_decline(b, ip):
+    u, V = signed(b, ('HGETALL', 'v:')); p = b.get('friend'); d = load(pairs(V).get('d%s' % p))
+    if d: db(['SET', 'y:' + d['room'], 1, 'EX', 600], ['DEL', 'c:' + d['room']], ['HDEL', 'v:' + u['id'], 'd' + p])
+    return {}
 
 
 # ---------- online duels ----------
@@ -382,29 +453,36 @@ def op_leave(b, ip):
     c = b.get('room')
     if isinstance(c, str) and re.fullmatch('[%s]{4}' % ABC, c):
         r = load(db(['GET', 'c:' + c])[0])
-        if r and r['id'] == u['id']: db(['DEL', 'c:' + c])
+        if r and r['id'] == u['id']: db(['DEL', 'c:' + c], *([['HDEL', 'v:' + r['to'], 'd' + u['id']]] if r.get('to') else []))
     return {}
 
 
 def op_room(b, ip):
     """A room for a friend: a code of four letters that works for ten minutes."""
-    u, save = who(b); limit('room', u['id'], 30, 600); me = ticket(b, u, save); db(['DEL', 'm:' + u['id']])
+    u, save = who(b); limit('room', u['id'], 30, 600); return {'room': make_room(ticket(b, u, save))}
+
+
+def make_room(me):
+    db(['DEL', 'm:' + me['id']])
     for _ in range(8):
         c = code(4)
-        if db(['SET', 'c:' + c, dump(me), 'NX', 'EX', 600])[0]: return {'room': c}
+        if db(['SET', 'c:' + c, dump(me), 'NX', 'EX', 600])[0]: return c
     raise Oops('busy', 'Please try again.', 503)
 
 
-def op_wait(b, ip): u, _ = who(b); return {'duel': called(u['id'])}
+def op_wait(b, ip):
+    """no: the friend who was invited does not want to play now."""
+    u, d = signed(b, ('GET', 'm:')); c = b.get('room'); c = c if isinstance(c, str) and re.fullmatch('[%s]{4}' % ABC, c) else '-'; there, no = db(['EXISTS', 'd:%s' % d], ['EXISTS', 'y:' + c]); return {'duel': d if there else None, 'no': bool(no)}
 
 
 def op_join(b, ip):
     u, save = who(b); limit('join', u['id'], 30, 600); me = ticket(b, u, save); c = str(b.get('room') or '').upper().strip()
     host = load(db(['GET', 'c:' + c])[0]) if re.fullmatch('[%s]{4}' % ABC, c) else None
+    if host and host.get('to') not in (None, u['id']): host = None          # an invitation is only for that friend
     if not host: raise Oops('room', 'No duel with this code. Codes work for 10 minutes.', 404)
     if host['id'] == u['id']: raise Oops('room', 'This is your own code. Send it to a friend.')
     if not db(['GETDEL', 'c:' + c])[0]: raise Oops('room', 'Somebody else was faster.', 404)
-    db(['DEL', 'm:' + u['id']]); d = start_duel(me, host)
+    db(['DEL', 'm:' + u['id']], ['HDEL', 'v:' + u['id'], 'd' + host['id']]); d = start_duel(me, host)
     if not d: raise Oops('room', 'Your friend is already in a duel.')
     return {'duel': d}
 
