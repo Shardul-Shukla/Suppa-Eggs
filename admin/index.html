@@ -18,7 +18,7 @@
   .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; } .nums div { background: #fff; border: 2px solid var(--edge); border-radius: 14px; padding: 8px 12px; } .nums b { display: block; font: 400 1.6rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
   table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th { font-size: .85rem; color: var(--muted); } th, td { text-align: right; padding: 5px 4px; border-bottom: 1px solid #E7CFAF; } th:first-child, td:first-child { text-align: left; }
   label { display: grid; gap: 4px; font-weight: 800; min-width: 0; }
-  input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: #3A1C12; font: 700 1rem var(--font-body); }
+  input, select { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: #3A1C12; font: 700 1rem var(--font-body); }
   .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .row > label { flex: 1 1 130px; } .eggs { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin-top: 8px; } .stack { display: grid; gap: 12px; } summary { font-weight: 800; cursor: pointer; padding: 6px 0; }
   .list { list-style: none; margin: 0; padding: 0; display: grid; } .list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #E7CFAF; min-width: 0; } .list li:last-child { border: 0; } .list li > span { min-width: 0; overflow-wrap: anywhere; } .list .btn { flex: none; }
   .tag { display: inline-block; border: 2px solid var(--line); border-radius: 999px; padding: 0 9px; font-size: .82rem; font-weight: 800; background: #fff; } .tag.on { background: #CFF0C0; } .tag.bad { background: #FFD5CF; } .btn.danger { background: #FFD5CF; }
@@ -57,6 +57,10 @@ const btn = (text, fn, cls) => { const b = h('button', { type: 'button', class: 
 function sure(title, text, yes, danger) {              // big things are asked twice
   return new Promise(ok => { let v = false; const no = h('button', { type: 'button', class: 'btn', onclick: () => askBox.close() }, 'Cancel'); askBox.replaceChildren(h('div', {}, h('h2', { id: 'askT' }, title), h('p', {}, text), h('div', { class: 'row' }, no, h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), onclick: () => { v = true; askBox.close(); } }, yes)))); askBox.onclose = () => ok(v); askBox.showModal(); no.focus(); });
 }
+function typed(title, text, name, yes) {                 // for what cannot be undone: the name has to be typed. Gives back what was typed, or null
+  return new Promise(ok => { let v = null; const i = h('input', { maxlength: 14, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }), go = h('button', { type: 'submit', class: 'btn danger', disabled: true }, yes), same = s => s.trim().normalize('NFKC').toLowerCase(); i.addEventListener('input', () => { go.disabled = same(i.value) !== same(name); });
+    const f = h('form', { class: 'stack' }, h('h2', { id: 'askT' }, title), h('p', {}, text), h('label', {}, 'Type ' + name + ' to confirm', i), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => askBox.close() }, 'Cancel'), go)); f.addEventListener('submit', e => { e.preventDefault(); if (!go.disabled) { v = i.value; askBox.close(); } }); askBox.replaceChildren(f); askBox.onclose = () => ok(v); askBox.showModal(); i.focus(); });
+}
 function forget() { code = ''; turn++; if (askBox.open) askBox.close(); try { sessionStorage.removeItem(KEY); } catch (_) {} }
 const toGame = () => h('a', { class: 'btn', href: '/' }, 'To the game');
 
@@ -78,10 +82,10 @@ async function go(t, get, draw) { const n = ++turn, d = await get(); if (n === t
 const show = t => go(t, TABS[t][1], TABS[t][2]);
 function frame(...cards) {
   app.replaceChildren(h('header', { class: 'ad-top' }, h('h1', {}, 'Hello, ' + me + '!'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { forget(); location.href = '/'; } }, 'Leave'))),
-    h('nav', { class: 'ad-tabs', 'aria-label': 'Admin' }, Object.entries(TABS).map(([k, v]) => { const b = h('button', { type: 'button', 'aria-current': k === tab ? 'page' : null }, v[0]); b.addEventListener('click', run(b, () => show(k))); return b; })), ...cards); scrollTo(0, 0);
+    h('nav', { class: 'ad-tabs', 'aria-label': 'Admin' }, Object.entries(TABS).map(([k, v]) => { const b = h('button', { type: 'button', 'aria-current': k === tab ? 'page' : null }, v[0]); b.addEventListener('click', run(b, () => show(k))); return b; })), ...cards.filter(Boolean)); scrollTo(0, 0);
 }
 const box = ns => h('div', { class: 'nums' }, ns.map(([n, s]) => h('div', {}, h('b', {}, String(n)), s)));
-const row = p => h('li', {}, h('span', {}, h('b', {}, p.name), ' ', p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.on ? h('span', { class: 'tag on' }, 'plays now') : null, h('br'), h('span', { class: 'sm' }, 'Level ' + p.lv + ', ' + (p.on ? 'joined ' + when(p.at) : 'last played ' + when(p.seen)))), btn('Open', () => open(p.id), 'quiet'));
+const row = p => h('li', {}, h('span', {}, h('b', {}, p.name), ' ', p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.ban ? h('span', { class: 'tag bad' }, 'banned') : p.on ? h('span', { class: 'tag on' }, 'plays now') : null, h('br'), h('span', { class: 'sm' }, 'Level ' + p.lv + ', ' + (p.on ? 'joined ' + when(p.at) : 'last played ' + when(p.seen)))), btn('Open', () => open(p.id), 'quiet'));
 
 /* ---------- Home ---------- */
 function home(d) {
@@ -103,7 +107,17 @@ function player(p) {
   frame(h('section', { class: 'card' }, h('h2', {}, p.name), h('p', {}, p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.on ? h('span', { class: 'tag on' }, 'plays now') : h('span', { class: 'sm' }, 'Last played ' + when(p.seen))), box([[p.lv, 'level'], [got.length + ' / ' + SUP.chars.length, 'characters'], [num(p.kaudi), 'Kaudi'], [num(p.gems), 'Gems'], [num(p.wins), 'online wins'], [num(p.friends), 'friends']]),
       h('p', { class: 'sm' }, 'ID made ' + when(p.at) + '. ' + (p.pass ? 'Has a password.' : 'Has no password yet.') + ' Notifications are ' + (p.bell ? 'on.' : 'off.') + ' The numbers are from the last online save.'), h('p', {}, h('b', {}, 'Eggs in the bag: '), what({ eggs: p.eggs }) || 'none'), h('details', {}, h('summary', {}, 'Characters'), h('p', {}, got.length ? got.map(([i, n]) => (NAMES[i] || i) + (n > 1 ? ' ×' + n : '')).join(', ') : 'None yet.'))),
     h('section', { class: 'card' }, h('h2', {}, 'Send a gift'), giftForm(p.id, p.name, again)), p.gifts.length ? h('section', { class: 'card' }, h('h2', {}, 'Not opened yet'), h('ul', { class: 'list' }, p.gifts.map(g => giftRow(g, p.id, again)))) : null,
+    p.boss ? null : banCard(p, again),
+    p.boss ? h('section', { class: 'card' }, h('p', { class: 'sm' }, 'This is an admin. Admins cannot be banned or removed.')) : h('section', { class: 'card' }, h('h2', {}, 'Remove this player'), h('p', { class: 'sm' }, 'Deletes the ID, the online game, friends and chats for good. The name is free again. The game on their phone stays, and they can make a new ID.'), h('div', {}, btn('Delete player', async () => {
+      const name = await typed('Delete ' + p.name + '?', 'This cannot be undone, and we cannot bring the online game back.', p.name, 'Delete'); if (name === null) return; await call('remove', { pid: p.id, name, sure: true }); await show('players'); toast(p.name + ' was removed.'); }, 'danger'))),
     h('div', {}, btn('Back to all players', () => show('players'))));
+}
+
+function banCard(p, again) {                            // no online play for some time
+  if (p.ban) return h('section', { class: 'card' }, h('h2', {}, 'Banned'), h('p', {}, 'Until ', h('b', {}, when(p.ban.until)), ', by ' + p.ban.by + '.' + (p.ban.why ? ' Reason: ' + p.ban.why : '')), h('div', {}, btn('End the ban now', async () => { if (!(await sure('End the ban?', p.name + ' can play again at once.', 'End it'))) return; await call('ban', { pid: p.id, hours: 0, sure: true }); await again(); toast('The ban is over.'); }, 'primary')));
+  const T = [[1, '1 hour'], [24, '1 day'], [72, '3 days'], [168, '7 days'], [720, '30 days']], time = h('select', {}, T.map(([n, s]) => h('option', { value: n, selected: n === 24 }, s))), why = h('input', { maxlength: 120, placeholder: 'Rude messages' }), go = h('button', { class: 'btn danger', type: 'submit' }, 'Ban player'), f = h('form', { class: 'stack' }, h('label', {}, 'How long', time), h('label', {}, 'Reason, the player can read it', why), h('div', {}, go));
+  f.addEventListener('submit', run(go, async () => { const len = T.find(t => t[0] === +time.value)[1]; if (!(await sure('Ban ' + p.name + ' for ' + len + '?', 'They cannot play, chat or duel until it is over. Nothing is deleted, and you can end it early.', 'Ban', true))) return; await call('ban', { pid: p.id, hours: +time.value, why: why.value, sure: true }); await again(); toast(p.name + ' is banned for ' + len + '.'); }));
+  return h('section', { class: 'card' }, h('h2', {}, 'Ban for a while'), h('p', { class: 'sm' }, 'The game shows a ban screen until the time is over. It ends by itself and nothing is lost.'), f);
 }
 
 /* ---------- Gifts ---------- */
@@ -124,7 +138,7 @@ function gifts(d) {
 }
 
 /* ---------- History ---------- */
-function log(d) { frame(h('section', { class: 'card' }, h('h2', {}, 'History'), h('p', { class: 'sm' }, 'Everything done here, the newest first.'), d.log.length ? h('ul', { class: 'list' }, d.log.map(l => h('li', {}, h('span', {}, h('b', {}, l.who), ' ' + l.what + (l.name ? ', for ' + l.name : ''), h('br'), h('span', { class: 'sm' }, when(l.t)))))) : h('p', { class: 'sm' }, 'Nothing yet.'))); }
+function log(d) { frame(h('section', { class: 'card' }, h('h2', {}, 'History'), h('p', { class: 'sm' }, 'Everything done here, the newest first.'), d.log.length ? h('ul', { class: 'list' }, d.log.map(l => h('li', {}, h('span', {}, h('b', {}, l.who), ' ' + l.what + (l.name ? ' (' + l.name + ')' : ''), h('br'), h('span', { class: 'sm' }, when(l.t)))))) : h('p', { class: 'sm' }, 'Nothing yet.'))); }
 
 if (who && code) { app.replaceChildren(h('p', { style: 'color:#FFF3DF' }, 'Opening…')); show('home').catch(x => { forget(); door(x.text); }); } else door();
 })();

@@ -2,7 +2,7 @@
    The server is api/index.py. Without it, or without internet, the game plays on alone and nothing here gets in the way.
    g: everything this needs from game.js, see the call of SUP.makeOnline there. */
 (() => { 'use strict';
-const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000, LAZY = 180000, KEEP = 'supeggs.keep';
+const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000, LAZY = 180000, KEEP = 'supeggs.keep', BAN = 'supeggs.ban';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), wait = ms => new Promise(r => setTimeout(r, ms));
 
 SUP.makeOnline = g => {
@@ -11,10 +11,25 @@ SUP.makeOnline = g => {
   try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, pass: v.pass, boss: !!v.boss }; } catch (_) {}
   const keep = () => g.lsSet(KEY, JSON.stringify(me));
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
+    const own = me && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === me.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
     try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, me ? { id: me.id, secret: me.secret } : {}, data)), signal: stop.signal, keepalive: op === 'save' || op === 'duel' }); b = await r.json(); }
     catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
+    if (b && b.code === 'ban' && own) { g.lsSet(BAN, JSON.stringify({ id: me.id, until: Date.now() + b.secs * 1000, why: String(b.why || '') })); showBan(); } else if (b && b.ok && was) { g.lsSet(BAN, ''); location.reload(); }          // reload: it was ended early, start fresh
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.', ideas: (b && b.ideas) || [] }; return b;
+  }
+  /* ---------- a ban by Ary or Takku. The server refuses everything, and this screen says until when and why. It ends by itself ---------- */
+  let banBox = null, banT = 0;
+  function ban() { try { const v = JSON.parse(g.lsGet(BAN)); return v && me && v.id === me.id && v.until > Date.now() ? v : null; } catch (_) { return null; } }
+  function banOver() { clearTimeout(banT); if (banBox) { const d = banBox; banBox = null; d.remove(); } }
+  function showBan() {
+    const b = ban(); if (!b) return; if (!banBox) {
+      const d = banBox = document.createElement('dialog'); d.className = 'dlg'; d.id = 'banDlg'; d.setAttribute('aria-labelledby', 'banT'); d.addEventListener('cancel', e => e.preventDefault()); document.body.append(d); const stay = () => { if (banBox === d && !d.open) d.showModal(); }; d.addEventListener('close', () => { stay(); setTimeout(stay, 50); }); new MutationObserver(() => setTimeout(stay, 0)).observe(d, { attributes: true, attributeFilter: ['open'] });
+      new MutationObserver((_, o) => { if (banBox !== d) o.disconnect(); else if (dlg.open) { d.remove(); document.body.append(d); d.showModal(); } }).observe(dlg, { attributes: true, attributeFilter: ['open'] });          // it stays on top of whatever the game opens
+    }
+    banBox.innerHTML = '<div class="dlg-in"><div class="win"><h3 id="banT">You are banned</h3><p>You can play again on <b>' + esc(new Date(b.until).toLocaleString([], { day: 'numeric', month: 'long', hour: 'numeric', minute: '2-digit' })) + '</b>.</p>' + (b.why ? '<p>Reason: ' + esc(b.why) + '</p>' : '') + '<p class="sub">Your game is not lost. It waits for you.</p><p class="id-say" id="banSay" role="status"></p><button class="btn" type="button" id="banGo">Check again</button></div></div>';
+    banBox.querySelector('#banGo').onclick = look; if (!banBox.open) banBox.showModal(); clearTimeout(banT); banT = setTimeout(function end() { if (ban()) banT = setTimeout(end, Math.min(6e4, ban().until - Date.now() + 500)); else location.reload(); }, Math.min(6e4, b.until - Date.now() + 500));
+    async function look() { const say = banBox.querySelector('#banSay'), go = banBox.querySelector('#banGo'), id = me && me.id; go.disabled = true; say.textContent = 'Checking…'; try { await call('login'); } catch (e) { if (e.code === 'auth') { gone(id); return; } const s = banBox && banBox.querySelector('#banSay'); if (s) { s.textContent = e.code === 'ban' ? 'Not yet.' : e.text; banBox.querySelector('#banGo').disabled = false; } } }
   }
   const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
 
@@ -37,7 +52,7 @@ SUP.makeOnline = g => {
   function told(mark) {                                  // another phone with this ID: S, it just logged in and wants the newest save. T, a newer save is there
     if (!me || paying) return; if (mark === 'S') push(true).catch(() => {}); else ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   }
-  function gone(id) { if (!me || me.id !== id) return; me = null; bell.drop(); g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or got a new password on another device
+  function gone(id) { if (!me || me.id !== id) return; me = null; banOver(); g.lsSet(BAN, ''); bell.drop(); g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or got a new password on another device
   function connect() { sent = -1; sentBig = ''; STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (wake) wake(); return; }
@@ -208,6 +223,7 @@ SUP.makeOnline = g => {
   }
 
   const bell = SUP.makeBell(g, { me: () => me, call }), pals = SUP.makeFriends(g, { bell, me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told });
+  showBan();
   return { me: () => me, pals, ref, connect, ready, push, told, welcome, askKeep, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
 };
 })();

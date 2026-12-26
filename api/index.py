@@ -109,13 +109,25 @@ def fits(u, pid, secret):
     return hmac.compare_digest(u['hash'], digest(secret)) or digest(secret) in (db(['LRANGE', 'h:' + pid, 0, CODES - 1])[0] or [])
 
 
+def banned(u):
+    """The ban of this player, when there is one that has not ended yet."""
+    x = (u or {}).get('ban'); return x if x and x['until'] > now() else None
+
+
+def no_ban(u):
+    x = banned(u)
+    if x:
+        s = math.ceil(x['until'] - now()); n, unit = next((math.ceil(s / k), w) for k, w in ((86400, 'day'), (3600, 'hour'), (60, 'minute')) if s > k or k == 60)
+        raise Oops('ban', 'This ID is banned for %d more %s%s.' % (n, unit, '' if n == 1 else 's') + (' Reason: ' + x['why'] if x['why'] else ''), 403, secs=s, why=x['why'])
+
+
 def signed(b, *more):
     """The signed in player, and the answers to any more questions for the database, asked in the same go."""
     pid, secret = b.get('id'), b.get('secret')
     if not is_id(pid): raise Oops('auth', 'This ID and code do not belong together.', 401)
     one, *rest = db(['MGET', 'u:' + pid, *[k + pid for c, k in more if c == 'GET']], *[[c, k + pid] for c, k in more if c != 'GET']); u = load(one[0]); one = iter(one[1:]); rest = iter(rest)          # all the GETs count as one command
     if not fits(u, pid, secret): raise Oops('auth', 'This ID and code do not belong together.', 401)
-    u['id'] = pid; return [u] + [next(one if c == 'GET' else rest) for c, _ in more]
+    no_ban(u); u['id'] = pid; return [u] + [next(one if c == 'GET' else rest) for c, _ in more]
 
 
 def is_id(v): return isinstance(v, str) and bool(re.fullmatch('[%s]{6}' % ABC, v))
@@ -237,11 +249,15 @@ def op_rename(b, ip):
 
 
 def op_delete(b, ip):
-    u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
+    u, = signed(b); wipe(u['id'], u); return {}
+
+
+def wipe(p, u):
+    """Removes a player and every trace of them. The name is free again."""
+    key = name_key(u['name']); F, I, O, owner, q = db(['SMEMBERS', 'f:' + p], ['SMEMBERS', 'i:' + p], ['SMEMBERS', 'o:' + p], ['GET', key], ['GET', 'q']); q = load(q)
     db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
         + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:')] + ([key] if owner == p else []), ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p]] + ([['DEL', 'A:who:' + u['boss']]] if u.get('boss') else [])))          # ids and new are from the first admin page
     if q and q['id'] == p: db(['DEL', 'q'])
-    return {}
 
 
 # ---------- passwords ----------
@@ -274,6 +290,7 @@ def op_enter(b, ip):
     if not u: raise no
     if not kept: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
     if not hmac.compare_digest(kept, scramble(unicodedata.normalize('NFKC', v), bytes.fromhex(kept.split('$')[0]))): raise no
+    no_ban(u)
     secret = code(16); db(['LPUSH', 'h:' + p, digest(secret)], ['LTRIM', 'h:' + p, 0, CODES - 1], poke(p, 'S')); u['id'] = p; return dict(hello(u, load(save)), secret=secret)
 
 
@@ -362,8 +379,8 @@ def ring(p, me, name, kind, first=False):
     """Tells player p about me. An open game only gets a wink, a closed one a notification, but not too many. first: nothing else from me is waiting unread. Says if it reached a device."""
     try:
         if not push_key(): return False
-        on, some = db(['MGET', 't:' + p, 'j:' + p])[0]
-        if not some: return False
+        on, some, raw = db(['MGET', 't:' + p, 'j:' + p, 'u:' + p])[0]
+        if not some or banned(load(raw)): return False
         gap, secs = KINDS[kind]
         if not on:
             h = 'r:ring:%s:%d' % (p, now() // 3600); fresh, n, _ = db(['SET', 'r:ring:%s:%s:%s' % (p, me, kind), 1, *([] if first else ['NX']), 'EX', gap], ['INCR', h], ['EXPIRE', h, 3600])
@@ -410,7 +427,7 @@ def op_friends(b, ip):
     if ids:
         got = db(['MGET', *[k + p for k in ('u:', 'a:', 'w:', 't:', 'j:') for p in ids]])[0]; m = len(ids)
         for p, n, a, w, o, j in zip(ids, *[got[i * m:i * m + m] for i in range(5)]):
-            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'bell': bool(j) and p in F and bool(push_key()), 'new': int(V.get('m' + p, 0))}          # only friends see if somebody plays now, or when they last did. bell: a notification can reach them
+            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'bell': bool(j) and p in F and bool(push_key()) and not banned(load(n)), 'new': int(V.get('m' + p, 0))}          # only friends see if somebody plays now, or when they last did. bell: a notification can reach them
         lost = [p for p in ids if p not in L]
         if lost: db(*[['SREM', k + me, *lost] for k in ('f:', 'i:', 'o:')])
     pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (not x['new'], not x['on'], x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
@@ -531,7 +548,7 @@ def op_invite(b, ip):
     """Asks a friend who is online to duel. It is a room only this friend can enter. When both ask each other, the duel starts."""
     u, save, V, F = signed(b, ('GET', 's:'), ('HGETALL', 'v:'), ('SMEMBERS', 'f:')); p = b.get('friend')
     if p not in (F or []): raise Oops('friend', 'You are not friends any more.')
-    limit('invite', u['id'], 20, 600); me = ticket(b, u, load(save)); raw, on, theirs, bell = db(['MGET', 'u:' + p, 't:' + p, 's:' + p, 'j:' + p])[0]; name = load(raw)['name']; got = load(pairs(V).get('d' + p))
+    limit('invite', u['id'], 20, 600); me = ticket(b, u, load(save)); raw, on, theirs, bell = db(['MGET', 'u:' + p, 't:' + p, 's:' + p, 'j:' + p])[0]; name = load(raw)['name']; bell = bell and not banned(load(raw)); got = load(pairs(V).get('d' + p))
     if got and now() - got['t'] <= INVITE:
         host = load(db(['GETDEL', 'c:' + got['room']])[0]); db(['HDEL', 'v:' + u['id'], 'd' + p])
         if host:
@@ -742,7 +759,7 @@ def everybody():
     for i in range(0, len(ids), 200):
         ps = ids[i:i + 200]; got = db(['MGET', *[k + p for k in ('u:', 'a:', 't:') for p in ps]])[0]; m = len(ps)
         for p, u, a, on in zip(ps, got[:m], got[m:2 * m], got[2 * m:]):
-            if u: u = load(u); t, lv = load(a) or (0, 1); out.append({'id': p, 'name': u['name'], 'at': u.get('at', 0), 'seen': t, 'lv': lv, 'on': bool(on) or now() - t < 300, 'boss': bool(u.get('boss'))})
+            if u: u = load(u); t, lv = load(a) or (0, 1); out.append({'id': p, 'name': u['name'], 'at': u.get('at', 0), 'seen': t, 'lv': lv, 'on': (bool(on) or now() - t < 300) and not banned(u), 'boss': bool(u.get('boss')) or name_key(u['name']) in BOSSES, 'ban': (banned(u) or {}).get('until', 0)})
     return out
 
 
@@ -750,6 +767,9 @@ def target(b):
     p = b.get('pid'); raw = db(['GET', 'u:' + p])[0] if is_id(p) else None
     if not raw: raise Oops('nobody', 'This player is not there any more.', 404)
     return p, load(raw)
+
+
+def is_boss(p, u): k = name_key(u['name']); return bool(u.get('boss')) or k in BOSSES and db(['GET', k])[0] == p          # also before they opened the panel for the first time
 
 
 def sure(b):
@@ -770,9 +790,9 @@ def adm_players(b, me):
 
 
 def adm_player(b, me):
-    p, u = target(b); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save comes from the player's phone, so nothing in it is trusted
+    p, u = target(b); safe = is_boss(p, u); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save comes from the player's phone, so nothing in it is trusted
     t, lv = load(a) or (0, 1); f, x = part('found'), part('x')
-    return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': bool(u.get('boss')), 'seen': t, 'lv': lv, 'on': bool(on) or now() - t < 300, 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'xp': num(x.get('xp')),
+    return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': safe, 'ban': banned(u), 'seen': t, 'lv': lv, 'on': (bool(on) or now() - t < 300) and not banned(u), 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'xp': num(x.get('xp')),
         'found': {i: num(f.get(i)) for i in CARDS if num(f.get(i))}, 'eggs': {r: num(part('inv').get(r)) for r in STARS if num(part('inv').get(r))}, 'gifts': [g for g in map(load, pairs(box).values()) if g['until'] > now()]}
 
 
@@ -804,6 +824,38 @@ def adm_takeback(b, me):
     p, u = target(b); gone = db(['HDEL', 'g:' + p, gid])[0]
     if gone: note(me, 'took back a gift', u['name'])
     return {'gone': bool(gone)}
+
+
+def adm_remove(b, me):
+    """Deletes a player for good, never one of the two admins. The name has to be typed too, so a wrong tap removes nobody."""
+    p, u = target(b)
+    if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be removed.', 403)
+    sure(b); typed = b.get('name')
+    if not isinstance(typed, str) or len(typed) > 40 or name_key(typed) != name_key(u['name']): raise Oops('typed', 'That is not the name of this player. Nobody was removed.')
+    wipe(p, u); note(me, 'removed a player', u['name']); return {}
+
+
+BANS = {1: '1 hour', 24: '1 day', 72: '3 days', 168: '7 days', 720: '30 days'}
+
+
+def adm_ban(b, me):
+    """No online play for some time, never for the two admins. It ends by itself. hours 0 ends it now."""
+    p, u = target(b); hours = b.get('hours')
+    if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be banned.', 403)
+    if type(hours) is not int or hours and hours not in BANS: raise Oops('bad', 'Choose how long the ban is.')
+    sure(b)
+    if not db(['SET', 'k:' + p, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)
+    try:
+        u = load(db(['GET', 'u:' + p])[0]); had = banned(u) if u else None
+        if not u: raise Oops('nobody', 'This player is not there any more.', 404)
+        u.pop('ban', None)
+        if hours: u['ban'] = {'until': int(now()) + hours * 3600, 'why': words(b.get('why'), 120), 'by': me}
+        q = load(db(['SET', 'u:' + p, dump(u), 'XX'], ['GET', 'q'], poke(p), *([['DEL', 't:' + p]] if hours else []))[1])          # the poke tells an open game
+    finally: db(['DEL', 'k:' + p])
+    if hours and q and q['id'] == p: db(['DEL', 'q'])
+    if hours: note(me, 'banned a player for ' + BANS[hours] + (': ' + u['ban']['why'] if u['ban']['why'] else ''), u['name'])
+    elif had: note(me, 'ended a ban', u['name'])
+    return {}
 
 
 def adm_log(b, me): return {'log': [load(v) for v in db(['LRANGE', 'A:log', 0, 99])[0] or []]}
