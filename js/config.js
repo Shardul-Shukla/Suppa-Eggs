@@ -1,4 +1,4 @@
-/* Every number you may want to tune lives here. Change it, reload, done. */
+/* Every number you may want to tune lives here. The server uses most of them too: change those in GAME in api/index.py as well, tools/check_server.py finds what was forgotten. */
 window.SUP = {
   config: {
     // the nest: free eggs arrive by themselves
@@ -9,12 +9,12 @@ window.SUP = {
     nestOdds: { common: 50000, uncommon: 28000, rare: 15000, epic: 5500, legendary: 1400, mythic: 99, special: 1 },
     nestGuarantee: 25,         // this many nest eggs without an Epic or better, and the last one is at least Epic
 
-    // mini games. Only the first winsPerDay wins each day pay and warm an egg; from hardAfter wins on they are a bit harder
-    play: { kaudi: 50, chest: 0.15, winsPerDay: 9, warmMinutes: 20, hardAfter: 5 },
+    // mini games. Only the first winsPerDay wins each day pay and warm an egg; from hardAfter wins on they are a bit harder, and after most wins they give no XP either
+    play: { kaudi: 50, chest: 0.15, winsPerDay: 9, warmMinutes: 20, hardAfter: 5, most: 60 },
 
     // card duels. stars: the most a team may have, smart: how often a visitor thinks before choosing (0 never, 1 always), for the first, second and third win of the day. friends: bonus for best friends in one team
     // cost: how many of those stars each rarity uses
-    duel: { cost: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 6 }, stars: 10, winsPerDay: 3, kaudi: 100, smart: [0.3, 0.6, 0.85], friends: 0.1 },
+    duel: { cost: { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 6 }, stars: 10, winsPerDay: 3, kaudi: 100, smart: [0.3, 0.6, 0.85], friends: 0.1, most: 30 },
 
     // shop
     eggPrice: { common: 500, uncommon: 1000, rare: 2500, epic: 6000, legendary: 15000, mythic: 40000 },

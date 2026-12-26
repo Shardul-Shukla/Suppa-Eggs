@@ -478,14 +478,8 @@ function buildCard(c) {
 }
 
 /* ---------- inventory, tray, album ---------- */
-const mkInv = () => ({ common: 0, uncommon: 0, rare: 0 });
-const W = { kaudi: 0, gems: 0 };
-const newX = () => ({ crumbs: 0, gift: 0, giftDay: '', mDay: '', opens: 0, wins: 0, kinds: [], done: [], week: '', wLast: '', wDays: 0, pages: [], duels: 0, team: [], friends: [], lv: {}, own: [], wear: {}, deco: [], vId: '', vSeen: '', vDone: '', xp: 0, seen: 1, open: [], got: [], g: 0 });      // xp: the player's own level is worked out from it, seen: the last level that was celebrated, open: parts that stay open whatever the level, for players from before levels. got: presents from the admin panel that are already in this save. g: how far the guided start is, 9 when it is over
+const RU = SUP.rules, D = RU.blank(Date.now()), { inv: INV, w: W, x: X, c: C, found: FOUND, p: P } = D;          // the game of this player, see rules.js. Everything here only reads it, act() is the one way to change something
 const JOBS = ['Stir the chocolate', 'Bake the buns', 'Serve the tables', 'Sweep the floor', 'Sing for guests'];
-const newC = () => ({ jobs: JOBS.map(() => null), at: 0, ms: 0, sum: 0 });
-const C = newC();                                 // the café. jobs: character ids, at: last time it was counted, ms: how much of the till time is used, sum: Kaudi earned times milliseconds
-const X = newX();                                  // crumbs, gifts taken, today's missions, days played this week, album pages paid
-let INV = mkInv(); const FOUND = {};
 let TEST = false;                                  // owner-only switch: lets the look-only eggs be opened, and nothing from them is saved
 const idleNow = () => S.st === 'look' || S.st === 'empty' || S.st === 'wait' || (S.st === 'foil' && S.peelT === 0);
 const eggSvg = r => '<svg viewBox="0 0 40 50" aria-hidden="true" focusable="false"><path d="' + EGG_PATH + '" fill="' + FOILS[r].b + '" stroke="#3A1C12" stroke-width="3"/><path d="M5 30l7-5 7 5 7-5 7 5" fill="none" stroke="' + (r === 'special' ? '#FFC93C' : '#fff') + '" stroke-width="4" stroke-linejoin="round"/></svg>';
@@ -510,44 +504,24 @@ function updateTray() {
   $('#bagSub').hidden = $('#tray').children.length > 0; renderNest();
 }
 /* ---------- the nest: a free egg every two hours, three at most, and at most 15 eggs opened a day ---------- */
-const MIN = 60e3, HOUR = 3600e3, NEST = CFG.nestSize, WARM_MS = CFG.nestHours * HOUR, DAY_CAP = CFG.eggsPerDay;
-let clockOffset = 0;                                  // only the owner test tools move this
+const HOUR = RU.HOUR, NEST = CFG.nestSize, WARM_MS = RU.WARM, DAY_CAP = CFG.eggsPerDay;
+let clockOffset = 0;                                  // how far this device is behind the clock of the server, so a wrong clock changes nothing
 const nowMs = () => Date.now() + clockOffset;
-const P = { day: '', opened: 0, nest: [], nextAt: 0, pity: 0 };      // the saved part. nest: rarities of the waiting eggs, decided when they arrive so reloading cannot change them. nextAt: when the next one arrives, 0 when full
 const pad2 = n => String(n).padStart(2, '0');
-const dayKey = t => { const d = new Date(t); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
-const nextMidnight = t => { const d = new Date(t); return new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime(); };
-const openedToday = t => (P.day === dayKey(t) ? P.opened : 0);              // a new date simply reads as zero, nothing is rewritten at midnight
-function lockInfo(t = nowMs()) { return openedToday(t) >= DAY_CAP ? { kind: 'day', until: nextMidnight(t) } : null; }     // the daily limit is the only lock
+const dayKey = t => RU.dayKey(D, t), openedToday = t => RU.opened(D, t);
+function lockInfo(t = nowMs(), r) { return openedToday(t) >= DAY_CAP ? { kind: 'day', until: RU.nextDay(D, t) } : r && !RU.canOpen(D, r) ? { kind: 'net' } : null; }     // the daily limit is the only lock. With r also: has this phone been offline for so long that it does not know who is in this egg?
 function fmt(ms) {
   const s = Math.max(0, Math.ceil(ms / 1000)), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
   return (h ? h + ':' + pad2(m) : pad2(m)) + ':' + pad2(s % 60);
 }
 const dayHint = 'You opened ' + DAY_CAP + ' eggs today. This egg waits for you until midnight.';
-const waitLabel = () => { const li = lockInfo(); return li ? 'New day in ' + fmt(li.until - nowMs()) : 'Ready'; };
-
-function nestEgg(st) {                                // st holds the count of eggs since the last Epic
-  let r = pickW(CFG.nestOdds); if (++st.pity >= CFG.nestGuarantee && RI[r] < RI.epic) r = 'epic'; if (RI[r] >= RI.epic) st.pity = 0; return r;
-}
-function newNest(story) { const st = { pity: 0 }, nest = ['common']; while (nest.length < NEST) nest.push(nestEgg(st)); if (nest[1] === 'common') nest[1] = 'uncommon'; if (story) nest[2] = 'common'; return { nest, nextAt: 0, pity: st.pity }; }       // a new game: the first egg is a friendly Common, and the second is never Common so its foil changes colour. story: the third is Common too, it holds the best friend of the first
-function syncNest(t = nowMs()) {                      // lets every egg arrive that is due, also after a long time away. True when one did
-  let n = 0;
-  if (P.nest.length < NEST) {
-    if (!P.nextAt || P.nextAt > t + WARM_MS) P.nextAt = t + WARM_MS;       // just stopped being full, or the device clock was turned back
-    while (P.nest.length < NEST && t >= P.nextAt) { P.nest.push(nestEgg(P)); P.nextAt += WARM_MS; n++; }
-  }
-  if (P.nest.length >= NEST) P.nextAt = 0;
-  return n > 0;
-}
-function warmNest(ms) {                               // a won game brings the next egg closer
-  if (!P.nextAt) return false; P.nextAt -= ms; syncNest(); return true;
-}
+const netHint = 'This egg needs the internet for a moment. It waits for you.';
+const waitLabel = () => { const li = lockInfo(nowMs(), S.rar); return !li ? 'Ready' : li.kind === 'net' ? 'Waiting for internet' : 'New day in ' + fmt(li.until - nowMs()); };
 
 /* ---------- the player's own level: eggs, wins and missions give XP, and levels open new parts of the game ---------- */
-const PL = CFG.player, xpFor = n => (n - 1) * PL.base + PL.step * n * (n - 1) / 2, levelAt = xp => { let n = 1; while (n < PL.max && xp >= xpFor(n + 1)) n++; return n; }, myLevel = () => levelAt(X.xp);
+const PL = CFG.player, xpFor = RU.xpFor, myLevel = () => RU.levelAt(X.xp);
 const PARTS = [['duels', 'Card duels', 'Duel the café visitors under Play.'], ['online', 'Duels with real players', 'Duel your friends and other players under Play.'], ['guest', 'Weekly guest', 'Somebody with a riddle visits your café every week.'], ['shop', 'Shop', 'Buy eggs with Kaudi and Gems.'], ['clothes', 'Clothes', 'Hats, glasses, wings and egg suits in the shop.']];
-const isOpen = id => X.open.includes(id) || myLevel() >= PL.unlock[id];
-function addXp(n) { const was = myLevel(); X.xp += n; W.kaudi += (myLevel() - was) * PL.kaudi; }          // saved by whoever calls it
+const isOpen = id => RU.isOpen(D, id);
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V8a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="10.500" rx="3" fill="currentColor"/></svg>';
 const xpBar = () => { const n = myLevel(), a = xpFor(n), b = xpFor(n + 1); return '<div class="bar" aria-hidden="true"><i style="width:' + (n >= PL.max ? 100 : Math.round((X.xp - a) / (b - a) * 100)) + '%"></i></div>'; };
 const lockCard = id => { const p = PARTS.find(q => q[0] === id), n = PL.unlock[id]; return '<div class="lockcard">' + LOCK + '<h4>' + p[1] + (p[1].endsWith('s') ? ' open' : ' opens') + ' at level ' + n + '</h4><p class="sub">' + p[2] + ' You are level ' + myLevel() + ', ' + num(xpFor(n) - X.xp) + ' XP to go. Open eggs, win games and finish missions to get there.</p>' + xpBar() + '</div>'; };
@@ -558,7 +532,7 @@ function renderMe() {
   if (other) { renderShop(); renderPlay(true); renderGuest(true); syncLv(); }
 }
 function levelUpShow() {                              // once the player is back at rest, never in the middle of an egg
-  const from = X.seen, n = myLevel(); X.seen = n; saveProgress(); const news = PARTS.filter(p => PL.unlock[p[0]] > from && PL.unlock[p[0]] <= n && !X.open.includes(p[0])), next = PARTS.find(p => PL.unlock[p[0]] > n && !X.open.includes(p[0]));
+  const from = X.seen, n = myLevel(); if (!act({ a: 'seen', n }).ok) return; const news = PARTS.filter(p => PL.unlock[p[0]] > from && PL.unlock[p[0]] <= n && !X.open.includes(p[0])), next = PARTS.find(p => PL.unlock[p[0]] > n && !X.open.includes(p[0]));
   AU.reveal(news.length ? 3 : 2); buzz([20, 30, 40]); if (!news.length) { toast('Level ' + n + '! +' + (n - from) * PL.kaudi + ' Kaudi'); renderPurse(); return; }
   openDlg('Level ' + n, '<div class="win"><div class="lvl-big pop"><span>' + n + '</span></div><h3>You are level ' + n + '!</h3>' + news.map(p => '<p class="lv-new"><b>New: ' + p[1] + '</b><br>' + p[2] + '</p>').join('') + '<ul><li>' + COIN + (n - from) * PL.kaudi + ' Kaudi</li></ul>' + (next ? '<p>Next at level ' + PL.unlock[next[0]] + ': ' + next[1] + '.</p>' : '') + '<div class="dlg-foot"><button class="btn primary" type="button" id="dGo">Show me</button><button class="btn" type="button" id="dClose">Later</button></div></div>');
   renderPurse(); onDlg('#dClose', () => dlg.close()); onDlg('#dGo', () => { const id = news[news.length - 1][0]; dlg.close(); if (id === 'clothes') shopSeg = 'clothes'; setTab(id === 'guest' ? 'cafe' : id === 'shop' || id === 'clothes' ? 'shop' : 'play'); }).focus();
@@ -570,17 +544,16 @@ function openMe() {                                   // the player's own page
     + (m ? '<div class="dlg-foot me-main"><button class="btn" type="button" id="meName">Change name ' + (m.free ? '' : gems(CFG.nameGems)) + '</button></div>' : '')
     + '<ul class="road">' + PARTS.map(p => { const on = isOpen(p[0]); return '<li class="' + (on ? 'on' : '') + '"><i>' + (on ? '✓' : LOCK) + '</i><span><b>' + p[1] + '</b><small>' + p[2] + '</small></span><em>' + (on ? 'Open' : 'Level ' + PL.unlock[p[0]]) + '</em></li>'; }).join('') + '</ul>'
     + (m ? '<div class="dlg-foot me-foot"><button class="btn' + (m.pass === false ? ' primary' : '') + '" type="button" id="mePass">' + (m.pass === false ? 'Choose a password' : 'Change password') + '</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meOut">Log out</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
-      : '<p class="sub" id="meWhy">With an ID your game is also saved online, and you can add friends and duel them.</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>') + (m && m.boss ? '<div class="me-adm"><span>For Ary and Takku</span><a class="btn quiet" href="/admin/">Admin panel</a></div>' : '') + '<p class="sub me-priv"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>');
+      : '<p class="sub" id="meWhy">With an ID our server keeps your game safe, and you can add friends and duel them.' + (Object.keys(FOUND).length ? ' A new ID starts a new game.' : '') + '</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>') + (m && m.boss ? '<div class="me-adm"><span>For Ary and Takku</span><a class="btn quiet" href="/admin/">Admin panel</a></div>' : '') + '<p class="sub me-priv"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>');
   onDlg('#dClose', () => dlg.close()).focus(); onDlg('#mePass', () => NET.askPass()); onDlg('#meName', NET.askRename); onDlg('#meDel', NET.askDelete); onDlg('#meOut', NET.askOut);
   const sure = fn => async () => { if (await NET.ready()) fn(); else if (dlgB.querySelector('#meWhy')) $('#meWhy').textContent = 'Online play cannot be reached right now. Please try again later. Your game is safe on this device.'; else toast('No connection right now'); }; onDlg('#meNew', sure(() => NET.askNew(false))); onDlg('#meOld', sure(() => NET.askOld())); dlg.scrollTop = 0;
 }
 
 /* ---------- the café: up to five characters earn Kaudi by the hour, also while the game is closed, until the till is full ---------- */
-const TILL_MS = CFG.tillHours * HOUR, CH = Object.fromEntries(CHARS.map(c => [c.id, c])), wageOf = id => (id ? CFG.wage[CH[id].r] : 0);
-const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), friendOf = id => { const p = palOf(id); return p ? p.ids[p.ids[0] === id ? 1 : 0] : null; }, cents = n => Math.round(n * 100) / 100;
+const TILL_MS = RU.TILL, CH = Object.fromEntries(CHARS.map(c => [c.id, c])), wageOf = id => (id ? CFG.wage[CH[id].r] : 0);
+const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), friendOf = RU.palOf, cents = n => Math.round(n * 100) / 100;
 const payOf = (id, jobs) => cents(wageOf(id) * (id && jobs.includes(friendOf(id)) ? 1 + CFG.friendBonus : 1)), payTeam = jobs => cents(jobs.reduce((a, id) => a + payOf(id, jobs), 0));
-const teamWage = () => payTeam(C.jobs), tillKaudi = () => Math.floor(C.sum / HOUR);
-const maxWage = () => (CFG.wage.special * 2 + CFG.wage.mythic * (JOBS.length - 2)) * (1 + CFG.friendBonus);            // nobody can earn faster, a save that says so is trimmed
+const teamWage = () => payTeam(C.jobs);
 function bestTeam(found, known) {                      // the five who earn most together. known: pairs the player has found, the others stay a secret
   const L = CHARS.filter(c => found[c.id]).sort((a, b) => RI[b.r] - RI[a.r]).map(c => c.id), P2 = PALS.filter(p => known.includes(p.id) && p.ids.every(id => found[id])); let top = null, pay = -1;
   for (let m = 0; m < 1 << P2.length; m++) {          // try every mix of pairs, and fill the other places with the best earners
@@ -592,22 +565,13 @@ function bestTeam(found, known) {                      // the five who earn most
 function metFriends() {                               // a pair that works together for the first time, or nothing
   return PALS.find(q => !X.friends.includes(q.id) && q.ids.every(id => C.jobs.includes(id))) || null;
 }
-function settle(t = nowMs()) {                        // counts the time since last time at the wages of right now, so call it before anyone changes jobs
-  const w = teamWage(), dt = Math.max(0, Math.min(t - C.at, TILL_MS - C.ms)); C.at = t; if (w) { C.sum += w * dt; C.ms += dt; }
-}
-function hire(c) {                                    // a new character takes a free job by itself
-  const i = C.jobs.indexOf(null); if (i < 0 || C.jobs.includes(c.id)) return []; settle(); C.jobs[i] = c.id; return [c.name + ' got a job in your café'];
-}
 function setJob(i, id) {                              // someone already working swaps places
-  adoptPending(false); settle(); const j = id ? C.jobs.indexOf(id) : -1; if (j >= 0) C.jobs[j] = C.jobs[i]; C.jobs[i] = id; saveProgress(); renderCafe(true);
+  adoptPending(false); const l = C.jobs.slice(), j = id ? l.indexOf(id) : -1; if (j >= 0) l[j] = l[i]; l[i] = id; act({ a: 'jobs', l }); renderCafe(true);
 }
 function collect() {
-  adoptPending(false); settle(); const n = tillKaudi(); if (n < 1) return; W.kaudi += n; C.sum -= n * HOUR; C.ms = 0;
-  if (C.sum < 0) C.sum = 0; saveProgress(); afterChange(); AU.unlock(); AU.ding(); AU.good(); buzz([15, 25, 15]); if (ROOM) ROOM.cheer(); toast('+' + num(n) + ' Kaudi from the café');
+  const r = act({ a: 'coll' }); if (!r.ok) return; afterChange(); AU.unlock(); AU.ding(); AU.good(); buzz([15, 25, 15]); if (ROOM) ROOM.cheer(); toast('+' + num(r.n) + ' Kaudi from the café');
 }
-function checkPages() {                               // Gems for a finished rarity, once each
-  const news = []; RAR.forEach(r => { if (r.id === 'special' || X.pages.includes(r.id) || !CHARS.every(c => c.r !== r.id || FOUND[c.id])) return; X.pages.push(r.id); W.gems += CFG.pageGems; news.push('All ' + r.name + ' characters found: +' + CFG.pageGems + ' Gems'); }); return news;
-}
+const newsTxt = r => (r.job ? [CH[r.job].name + ' got a job in your café'] : []).concat(r.news.map(n => (n.week ? 'Played ' + CFG.weekDays + ' days this week: +' + CFG.weekGems + ' Gems' : n.mission ? 'Mission done: +' + n.mission.kaudi + ' Kaudi' : n.all ? 'All missions done: +' + crumbTxt(CFG.missionBonusCrumbs) : 'All ' + RAR[RI[n.page]].name + ' characters found: +' + CFG.pageGems + ' Gems')));          // what else happened, in words
 
 let clkSig = '', clkLast = 0;
 function renderNest() {
@@ -629,139 +593,72 @@ function renderClock(force) {
 function clockTick(ms) {                              // four times a second: let eggs arrive and keep the numbers fresh
   if (!STORE.booted || ms - clkLast < 250) return; clkLast = ms;
   if (STORE.pending && idleNow()) adoptPending(true);
-  if (syncNest()) { saveProgress(); if (S.st === 'empty') { AU.ding(); startNext(); } }
-  const li = lockInfo();
+  if (RU.arrive(D, nowMs()) && S.st === 'empty') { AU.ding(); startNext(); }
+  if (P.z !== RU.zone() && !STORE.pending) act({ a: 'tz', z: RU.zone() });          // the player lives somewhere else now, days change at midnight there
+  const li = S.preview ? null : lockInfo(nowMs(), S.rar);
   if (S.st === 'wait') { if (!li) unlockEgg(); }
-  else if (S.st === 'foil' && S.peelT === 0 && !S.preview && li) loadEgg(S.rar, false, S.nest);      // an untouched egg waits once the daily limit is reached
+  else if (S.st === 'foil' && S.peelT === 0 && li) loadEgg(S.rar, false, S.nest);      // an untouched egg waits once the daily limit is reached
   renderClock(false); renderPlay(false); renderToday(false); renderCafe(false); if (document.body.dataset.tab === 'cafe') renderGuest(false);
   if (cafeOn() && !guideOn() && !dlg.open) { const f = metFriends(); if (f) showFriends(f); }
   renderMe(); if (X.seen < myLevel() && idleNow() && !guideOn() && !dlg.open && !stopGame) levelUpShow();
 }
-function commitEgg(r, c) {                            // the egg is used up the moment the character appears, so reloading cannot roll it again
-  adoptPending(false);
-  const t = nowMs(), i = S.nest ? P.nest.indexOf(r) : -1; S.gotCrumbs = FOUND[c.id] ? CFG.crumbs[r] : 0; X.crumbs += S.gotCrumbs; addXp(PL.xp.egg[r] + (FOUND[c.id] ? 0 : PL.xp.fresh));
-  if (S.nest) { if (i >= 0) P.nest.splice(i, 1); syncNest(t); } else INV[r] = Math.max(0, (INV[r] || 0) - 1);
-  FOUND[c.id] = (FOUND[c.id] || 0) + 1; P.opened = openedToday(t) + 1; P.day = dayKey(t);
-  const tour = guideOn(), job = S.gotCrumbs ? [] : hire(c); S.news = mission('opens').concat(tour ? [] : job, checkPages()); if (tour && X.g % 2 === 0) X.g++; saveProgress(); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop();
+function commitEgg() {                                // the egg is used up the moment the character appears. Gives who it is and what came of it, or nothing when it cannot be opened now
+  adoptPending(false); const tour = guideOn(), r = S.nest && P.nest[0] !== S.rar ? null : act(S.nest ? { a: 'open', n: 1 } : { a: 'open', r: S.rar });
+  if (!r || !r.ok) { startNext(); toast(r && lockInfo(nowMs(), S.rar) ? 'This egg cannot be opened right now. It waits for you.' : 'This egg was opened on another device'); return null; }
+  if (tour) r.job = null; S.news = newsTxt(r); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop(); return r;
 }
-function setOpenedToday(n) { P.day = dayKey(nowMs()); P.opened = Math.max(0, Math.min(99, n)); saveProgress(); renderClock(true); }
-function advanceClock(ms) { clockOffset += ms; renderClock(true); }                // test hook only
-function resetAll() { freshState(); saveProgress(); refreshAll(); }
 
-/* ---------- saved progress: this account's private storage for the page when it can be reached, plus a copy in this browser ---------- */
+/* ---------- saved progress: always on this device, at once. With an ID the server keeps the real game: it hears what was done (STORE.todo) and does it again by the same rules. Its answer is the game from then on ---------- */
 const SAVE_KEY = 'supeggs.save.v1', SOUND_KEY = 'supeggs.sound';
 const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
-const STORE = { uid: null, ref: null, rev: 0, booted: false, cloud: false, synced: false, canWrite: true, lsOk: true, busy: false, dirty: false, failed: false, pending: null };
-const toInt = (v, lo, hi) => (typeof v === 'number' && isFinite(v) ? Math.min(hi, Math.max(lo, Math.round(v))) : null);
-function cleanWear(v, own, found) {                    // only known characters in clothes the player has, each in the right place
-  const out = {}; if (v && typeof v === 'object') Object.keys(found).forEach(id => { const w = v[id], k = {}; if (w && typeof w === 'object') SLOTS.forEach(s => { if (own.includes(w[s.id]) && PIECE[w[s.id]].slot === s.id) k[s.id] = w[s.id]; }); if (Object.keys(k).length) out[id] = k; }); return out;
+const newLog = () => ({ log: RU.code(6), at: 0, acts: [] });
+const STORE = { uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, todo: newLog() };      // rev: the server's save this game is built on. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not
+const NOT = { ok: false, news: [], xp: 0 }, BIG = ['open', 'gift', 'buy', 'piece', 'make', 'up', 'net', 'guest'];          // BIG: the server hears of these soon, of the rest now and then
+function act(a) {                                     // the only way to change the game. a: see DO in rules.js. Gives { ok, ... }, and when it is not ok nothing has changed
+  if (!STORE.booted) return NOT; adoptPending(false); const t = nowMs(), r = RU.run(D, a, t); if (!r.ok) return r;
+  if (STORE.uid) { STORE.todo.acts.push(Object.assign({}, a, { t })); NET.soon(BIG.includes(a.a)); } else { STORE.rev++; RU.fill(D); }
+  saveProgress(); return r;
 }
-function clean(d) {                                   // anything read back is checked, a damaged save is ignored rather than trusted
-  if (!d || typeof d !== 'object' || d.v !== 1 || !d.inv || typeof d.inv !== 'object') return null;
-  const rev = toInt(d.rev, 0, 1e9); if (rev === null) return null;
-  const inv = {}; Object.keys(RI).forEach(r => { const n = toInt(d.inv[r], 0, 999); if (n !== null) inv[r] = n; });
-  const found = {}; if (d.found && typeof d.found === 'object') CHARS.forEach(c => { const v = d.found[c.id], n = typeof v === 'number' && v >= 1 ? toInt(v, 1, 9999) : null; if (n !== null) found[c.id] = n; });
-  const q = d.p && typeof d.p === 'object' ? d.p : {};
-  const nest = Array.isArray(q.nest) ? { nest: q.nest.filter(r => r in RI).slice(0, NEST), nextAt: toInt(q.nextAt, 0, 4e12) || 0, pity: toInt(q.pity, 0, CFG.nestGuarantee) || 0 } : Object.assign(newNest(), { fresh: true });      // a save from before the nest gets a full one
-  const w = d.w && typeof d.w === 'object' ? d.w : {};
-  const e = d.x && typeof d.x === 'object' ? d.x : null, X0 = newX(), dayOk = v => (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : ''), ids = (v, ok) => (Array.isArray(v) ? [...new Set(v)].filter(i => ok.includes(i)) : []);
-  if (!e) CHARS.forEach(c => { if (found[c.id] > 1) X0.crumbs += (found[c.id] - 1) * CFG.crumbs[c.r]; });       // a save from before crumbs existed: old duplicates count too
-  else Object.assign(X0, { crumbs: toInt(e.crumbs, 0, 1e7) || 0, gift: toInt(e.gift, 0, 1e6) || 0, giftDay: dayOk(e.giftDay), mDay: dayOk(e.mDay), opens: toInt(e.opens, 0, 999) || 0, wins: toInt(e.wins, 0, 9999) || 0, duels: toInt(e.duels, 0, 9999) || 0, team: ids(e.team, Object.keys(found)).slice(0, 3), friends: ids(e.friends, PALS.map(p => p.id)),
-    kinds: ids(e.kinds, Object.keys(SUP.games)), done: ids(e.done, CFG.missions.map(m => m.id).concat('all')),
-    deco: ids(e.deco, SUP.guests.map(v => v.deco)), vId: SUP.guests.some(v => v.id === e.vId) ? e.vId : '', vSeen: dayOk(e.vSeen), vDone: dayOk(e.vDone),
-    lv: Object.fromEntries(Object.keys(found).map(id => [id, toInt((e.lv || {})[id], 1, LV.max) || 1]).filter(p => p[1] > 1)),
-    own: ids(e.own, PIECES.map(p => p.id)), wear: cleanWear(e.wear, ids(e.own, PIECES.map(p => p.id)), found),
-    week: dayOk(e.week), wLast: dayOk(e.wLast), wDays: toInt(e.wDays, 0, 7) || 0, pages: ids(e.pages, Object.keys(RI)), got: Array.isArray(e.got) ? e.got.filter(v => typeof v === 'string' && /^[A-Z2-9]{8}$/.test(v)).slice(-60) : [] });
-  if (e && typeof e.xp === 'number') Object.assign(X0, { xp: toInt(e.xp, 0, 1e7) || 0, open: ids(e.open, Object.keys(PL.unlock)) });
-  else if (Object.keys(found).length) { CHARS.forEach(c => { if (found[c.id]) X0.xp += found[c.id] * PL.xp.egg[c.r] + PL.xp.fresh; }); X0.open = ['duels', 'guest', 'shop'].concat(X0.own.length ? 'clothes' : []); }       // a save from before levels: old eggs count, and nothing that was open closes
-  X0.seen = Math.min((e && toInt(e.seen, 1, PL.max)) || levelAt(X0.xp), levelAt(X0.xp));
-  const g = e ? toInt(e.g, 0, 9) : null; X0.g = g !== null ? g : Object.keys(found).length ? 9 : 0;          // players from before the guided start never see it
-  const k = d.c && typeof d.c === 'object' && Array.isArray(d.c.jobs) ? d.c : null, C0 = newC();
-  if (k) { const seen = new Set(); C0.jobs = JOBS.map((_, i) => { const id = k.jobs[i]; if (typeof id !== 'string' || !found[id] || seen.has(id)) return null; seen.add(id); return id; }); C0.at = toInt(k.at, 0, 4e12) || 0; C0.ms = toInt(k.ms, 0, TILL_MS) || 0; C0.sum = Math.min(toInt(k.sum, 0, 1e13) || 0, C0.ms * maxWage()); }
-  else { C0.jobs = bestTeam(found, X0.friends); C0.at = nowMs(); }       // a save from before the café: the best characters start work now
-  return { rev, x: X0, c: C0, freshCafe: !k, w: { kaudi: toInt(w.kaudi, 0, 1e9) || 0, gems: toInt(w.gems, 0, 1e6) || 0 }, uid: typeof d.uid === 'string' ? d.uid : null, inv, found,
-    p: { day: typeof q.day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(q.day) ? q.day : '', opened: toInt(q.opened, 0, 99) || 0, nest: nest.nest, nextAt: nest.nextAt, pity: nest.pity }, freshNest: !!nest.fresh };
+const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo } : {});
+function saveProgress() { STORE.lsOk = lsSet(SAVE_KEY, JSON.stringify(docNow())); renderSaveNote(); }
+function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
+const same = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]));
+const shown = d => [d.inv, d.w, Object.assign({}, d.x, { wAt: 0, dAt: 0, nets: 0, got: 0 }), d.c.jobs, d.c.sum, d.found, d.p.nest, d.p.nextAt, d.p.day, d.p.opened];          // the parts a player can see
+function heard(s) { const T = STORE.todo, n = (s.logs[T.log] || 0) - T.at; if (n > 0) { T.acts.splice(0, n); T.at += n; } }          // what is in this save of the server does not have to be told again
+function remote(s, sure) {                            // a save from the server. sure: nothing newer can be on its way, so it counts even if this device claims to be further
+  if (!RU.whole(s)) return; if (s.rev < STORE.rev) { if (!sure) return; STORE.rev = s.rev; } heard(s); if (STORE.pending && !STORE.pending.tab && STORE.pending.rev > s.rev) return; STORE.pending = s; if (STORE.booted && idleNow()) adoptPending(true);
 }
-let nestUnsaved = false;                              // a brand new nest is saved once at the start, so its eggs are fixed before anyone peels
-function applyState(d) { INV = Object.assign({ common: 0, uncommon: 0, rare: 0 }, d.inv); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(FOUND, d.found); Object.assign(P, d.p); nestUnsaved = d.freshNest || d.freshCafe; Object.assign(C, d.c); Object.assign(W, d.w); Object.assign(X, d.x); STORE.rev = d.rev; }
-function freshState() { INV = mkInv(); Object.keys(FOUND).forEach(k => delete FOUND[k]); Object.assign(P, { day: '', opened: 0 }, newNest(true)); nestUnsaved = true; Object.assign(W, { kaudi: 0, gems: 0 }); Object.assign(X, newX()); Object.assign(C, newC(), { at: nowMs() }); }
-const docNow = () => ({ v: 1, rev: STORE.rev, uid: STORE.uid, inv: Object.assign({}, INV), w: Object.assign({}, W), x: Object.assign({}, X), c: Object.assign({}, C, { jobs: C.jobs.slice() }), found: Object.assign({}, FOUND), p: Object.assign({}, P, { nest: P.nest.slice() }), savedAt: Date.now() });
-function takeSave(d) { STORE.pending = null; applyState(d); STORE.dirty = false; lsSet(SAVE_KEY, JSON.stringify(docNow())); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // another ID's game comes to this device
-function readMirror() { const raw = lsGet(SAVE_KEY); if (!raw) return null; try { return clean(JSON.parse(raw)); } catch (_) { return null; } }
+function adoptPending(refresh) {                      // takes the save that is waiting, and does on top of it what the server has not heard of yet. When both agree nobody notices
+  const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D));
+  put(s); STORE.rev = s.rev; if (s.tab) { if (STORE.uid) STORE.todo = s.todo; } else STORE.todo.acts.forEach(a => RU.run(D, a, a.t)); RU.arrive(D, nowMs()); saveProgress(); if (same(shown(was), shown(D))) return false; if (refresh) { refreshAll(); renderMe(); } return true;
+}
+function takeSave(s) { Object.assign(STORE, { pending: null, old: null, rev: s.rev, todo: newLog() }); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
+function alone() { Object.assign(STORE, { uid: null, pending: null, failed: false, todo: newLog() }); RU.fill(D); if (STORE.booted) saveProgress(); }      // no ID any more: this device goes on by itself
+function setClock(server) { const n = server - Date.now(); if (Math.abs(n - clockOffset) > 1500) clockOffset = Math.abs(n) > 1500 ? n : 0; }
 function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
-  el.textContent = STORE.cloud && STORE.canWrite
-    ? (!STORE.synced ? 'Waiting for the online save to answer. Until then, progress is kept on this device.'
-      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Your game is saved on this device at once. A copy goes online with your ID every few minutes and when you close the game, so your ID name and password bring it back on any phone.')
-    : STORE.lsOk ? 'Progress is saved on this device.' : 'This browser is blocking saving, so your progress will be lost when you close the page.';
+  el.textContent = !STORE.lsOk ? 'This browser is blocking saving, so what you do without internet is lost when you close the page.' : !STORE.uid ? 'Your game is saved on this device only. With an ID you can play it on any phone and with friends.'
+    : STORE.failed ? 'No connection to our server right now. Play on, everything is kept on this device and counted when the connection is back.' : 'Your game is saved with your ID. Your ID name and password bring it back on any phone.';
 }
-function saveProgress() {                             // called when something really changed, never on load and never from a timer
-  STORE.rev++; STORE.lsOk = lsSet(SAVE_KEY, JSON.stringify(docNow()));
-  if (STORE.cloud && STORE.ref && STORE.canWrite) { STORE.dirty = true; pump(); }
-  renderSaveNote();
+async function bootProgress() {                       // ready once a game is in place: from this device at once, from the server, or a new one
+  try { localStorage.setItem('supeggs.probe', '1'); localStorage.removeItem('supeggs.probe'); } catch (_) { STORE.lsOk = false; }
+  let d = null; try { d = JSON.parse(lsGet(SAVE_KEY)); } catch (_) {} const good = RU.whole(d), old = !good && d && d.v === 1 && Number.isInteger(d.rev) && d.inv && typeof d.inv === 'object' ? d : null, m = NET.me();
+  if (good && Number.isFinite(d.off)) clockOffset = d.off;
+  if (m) {
+    STORE.uid = m.id;
+    if (good && d.uid === m.id) { put(d); STORE.rev = d.rev; const T = d.todo; if (T && typeof T.log === 'string' && Number.isInteger(T.at) && Array.isArray(T.acts)) STORE.todo = T; STORE.booted = true; NET.look().catch(() => {}); return; }
+    if (old && (!old.uid || old.uid === m.id)) STORE.old = old;
+    const note = setTimeout(() => { $('#loading').textContent = 'Waiting for the internet. Your game is safe.'; }, 5000);
+    while (STORE.uid && !STORE.pending) { await NET.look().catch(() => {}); if (STORE.uid && !STORE.pending) await wait(4000); }          // the first time with this version, or an empty phone: only the server has the game
+    clearTimeout(note); if (STORE.uid) { STORE.old = null; STORE.booted = true; adoptPending(false); return; }
+  }
+  if (good) { put(d); STORE.rev = d.rev; } else if (old) { put(RU.takeOver(old, nowMs())); STORE.rev = old.rev; } else put(RU.newGame(nowMs()));
+  RU.fill(D); STORE.booted = true; saveProgress();
 }
-async function pump() {                               // one write at a time, always the newest state, and never before the account has answered
-  if (STORE.busy || !STORE.ref || !STORE.cloud || !STORE.canWrite || !STORE.synced) return; STORE.busy = true;
-  try {
-    while (STORE.dirty) {
-      STORE.dirty = false;
-      try { await STORE.ref.set(docNow()); STORE.failed = false; }
-      catch (e) {
-        if (e && e.code === 'invalid_argument') { STORE.canWrite = false; break; }               // this viewer may not save to the page's store
-        await new Promise(r => setTimeout(r, 700 + Math.random() * 700));
-        try { await STORE.ref.set(docNow()); STORE.failed = false; } catch (_) { STORE.failed = true; break; }
-      }
-    }
-  } finally { STORE.busy = false; renderSaveNote(); }
-}
-function adoptPending(refresh) {                      // another device or tab saved a newer copy: take it
-  const d = STORE.pending; STORE.pending = null; if (!d || d.rev <= STORE.rev) return false;
-  applyState(d); lsSet(SAVE_KEY, JSON.stringify(docNow())); if (refresh) refreshAll(); return true;
-}
-function handleRemote(snap) {                         // snapshots that arrive after the page has started
-  const real = !(snap.metadata && snap.metadata.fromCache); if (real && !STORE.synced) { STORE.synced = true; renderSaveNote(); }
-  const d = snap.exists ? clean(snap.data()) : null;
-  if (d && d.rev > STORE.rev) { STORE.pending = d; if (idleNow()) adoptPending(true); }
-  else if (real && STORE.rev > 0 && !STORE.busy && !STORE.dirty && (!d || d.rev < STORE.rev)) { STORE.dirty = true; pump(); }   // the account is behind this browser
-}
-function bootProgress(timeoutMs) {                    // resolves once the saved progress is in place: from the account, this browser, or a fresh start
-  return new Promise(resolve => {
-    const mirror = readMirror(); let done = false, timer = 0;
-    try { localStorage.setItem('supeggs.probe', '1'); localStorage.removeItem('supeggs.probe'); STORE.lsOk = true; } catch (_) { STORE.lsOk = false; }
-    const finish = (remote, answered) => {
-      if (done) return; done = true; clearTimeout(timer);
-      const m = mirror && (!STORE.uid || !mirror.uid || mirror.uid === STORE.uid) ? mirror : null;
-      const best = remote && (!m || remote.rev >= m.rev) ? remote : m;
-      if (best) applyState(best); else freshState();
-      STORE.booted = true; STORE.synced = !!answered; renderSaveNote();
-      if (answered && m && STORE.cloud && (!remote || m.rev > remote.rev)) { STORE.dirty = true; pump(); }     // this browser is ahead of the account
-      resolve(best && best === remote ? 'cloud' : best ? 'local' : 'new');
-    };
-    timer = setTimeout(() => finish(null, false), timeoutMs || 4000);
-    const acc = NET.me(); if (acc) {                     // with a player ID the server is asked, but never waited for long
-      STORE.uid = acc.id; STORE.ref = NET.ref; STORE.cloud = true; if (mirror) { clearTimeout(timer); timer = setTimeout(() => finish(null, false), 2500); }
-      NET.ref.look(snap => { if (!STORE.booted) finish(snap.exists ? clean(snap.data()) : null, true); else handleRemote(snap); }).catch(e => { if (e.code === 'auth') { STORE.cloud = false; STORE.ref = null; } finish(null, false); if (e.code !== 'auth') STORE.failed = true; }); return;
-    }
-    const cl = window.claude; if (!cl || typeof cl.use !== 'function') return finish(null, false);
-    (async () => {
-      try {
-        const [user, db] = await Promise.all([cl.use('user'), cl.use('db')]);
-        STORE.uid = user ? await user.id() : null;
-        if (!db || !STORE.uid) return finish(null, false);
-        STORE.ref = db.doc('data/users/' + STORE.uid + '/save'); STORE.cloud = true;
-        STORE.ref.onSnapshot(
-          snap => { if (!STORE.booted) { if (!(snap.metadata && snap.metadata.fromCache)) finish(snap.exists ? clean(snap.data()) : null, true); } else handleRemote(snap); },
-          () => { STORE.cloud = false; if (!STORE.booted) finish(null, false); renderSaveNote(); });
-        renderSaveNote();
-      } catch (_) { finish(null, false); }
-    })();
-  });
-}
-window.addEventListener('online', () => { if (!STORE.booted || !STORE.cloud) return; if (NET.me() && !STORE.synced) NET.ref.look(handleRemote).catch(() => {}); else if (STORE.failed) { STORE.dirty = true; pump(); } });
-window.addEventListener('storage', e => {             // another tab of this page saved a newer copy: take it when this one is idle
-  if (e.key !== SAVE_KEY || !e.newValue || !STORE.booted) return;
-  try { const d = clean(JSON.parse(e.newValue)); if (d && d.rev > STORE.rev && (!d.uid || !STORE.uid || d.uid === STORE.uid)) { STORE.pending = d; if (idleNow()) adoptPending(true); } } catch (_) {}
+window.addEventListener('storage', e => {             // another tab of this page went on with the game: take it when this one is idle
+  if (e.key !== SAVE_KEY || !e.newValue || !STORE.booted) return; let d = null; try { d = JSON.parse(e.newValue); } catch (_) {} if (!RU.whole(d) || (d.uid || null) !== STORE.uid || STORE.uid && !d.todo) return;
+  const n = T => T.at + T.acts.length; if (d.rev < STORE.rev || d.rev === STORE.rev && !(STORE.uid && n(d.todo) > n(STORE.todo))) return; d.tab = true; STORE.pending = d; if (idleNow()) adoptPending(true);
 });
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -792,13 +689,13 @@ function clearEgg() {
   foilG = choc = null;
 }
 function loadEgg(r, preview, nest) {               // nest: the rarity stays hidden until the foil is peeled
-  nest = !!nest && !preview; stageEl.classList.toggle('night', r === 'special' && !nest); clearEgg(); const look = !!preview && !TEST, li = preview ? null : lockInfo();          // preview eggs can only be looked at unless test mode is on
+  nest = !!nest && !preview; stageEl.classList.toggle('night', r === 'special' && !nest); clearEgg(); const look = !!preview && !TEST, li = preview ? null : lockInfo(nowMs(), r);          // preview eggs can only be looked at unless test mode is on
   Object.assign(S, { st: look ? 'look' : li ? 'wait' : 'foil', nest, step: 0, rar: r, preview: !!preview, peel: 0, peelT: 0, bites: 0, nb: BITES[r], spots: [], lock: false, anim: null, shake: 0, crk: 0, yaw: 0, yawV: 0 });
   $('#empty').hidden = true; if (!look) { choc = buildChoc(); eggRoot.add(choc); }
   foilG = buildFoil(nest ? 'plain' : r); eggRoot.add(foilG); poseFoil(foilG, 0);
   eggRoot.visible = true; eggRoot.scale.setScalar(1); eggRoot.position.set(0, 0, 0);
   stageEl.style.setProperty('--glow', nest ? '#FFFFFF' : RAR[RI[r]].glow); setGlow(0);
-  setHint(look ? 'Just a look. Win or buy this egg to open it.' : li ? dayHint : nest ? guideHint() || 'Drag down to peel me!' : 'Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
+  setHint(look ? 'Just a look. Win or buy this egg to open it.' : li ? (li.kind === 'net' ? netHint : dayHint) : nest ? guideHint() || 'Drag down to peel me!' : 'Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
 }
 function showEmpty() {
   clearEgg(); Object.assign(S, { st: 'empty', nest: false, step: 0, rar: null, preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, anim: null });
@@ -814,10 +711,10 @@ function refreshAll() {                       // the saved progress changed unde
   if (S.preview) updateTray(); else startNext(S.rar);
   guideShow();
 }
-function unlockEgg() {                        // a new day started while you were looking at the egg
+function unlockEgg() {                        // a new day started while you were looking at the egg, or the internet is back
   if (S.st !== 'wait') return; S.st = 'foil'; S.shake = 1;
   burstAt(new T.Vector3(0, 0.2, 0.6), RM ? 6 : 18, 'oct', ['#FFC93C', '#fff'], 3, 0.07, 0.9, 2, 1);
-  AU.ding(); buzz([20, 30, 20]); setHint('A new day. Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
+  AU.ding(); buzz([20, 30, 20]); setHint('Ready! Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
 }
 function pokeLocked() { S.shake = Math.min(1, S.shake + 0.55); AU.tick(); buzz(8); }      // a tap on a locked egg: it wiggles and stays shut
 
@@ -908,10 +805,10 @@ function stepBurst(dt) {
 
 /* ---------- the reveal pops up full screen: character, name for 2s, then the spinning card ---------- */
 function reveal(view) {                         // view: a character from the album, nothing is opened or saved
-  const all = CHARS.filter(c => c.r === S.rar), miss = all.filter(c => !FOUND[c.id]), L = (S.rar === 'special' || guideOn()) && miss.length ? miss : all, c = view || guidePick() || L[randInt(L.length)], ri = RI[c.r];
-  S.ch = c; S.isNew = !FOUND[c.id]; S.st = 'reveal'; S.rt = 0; S.cardOn = false; S.nameOut = false;
+  const got = view || S.preview ? null : commitEgg(); if (!view && !S.preview && !got) return;          // the egg is used up now, so reloading cannot roll it again
+  const all = CHARS.filter(c => c.r === S.rar), c = view || (got ? CH[got.id] : all[randInt(all.length)]), ri = RI[c.r];
+  S.ch = c; S.isNew = got ? got.fresh : !FOUND[c.id]; S.gotCrumbs = got ? got.crumbs : 0; S.st = 'reveal'; S.rt = 0; S.cardOn = false; S.nameOut = false;
   S.view = !!view; stageEl.classList.toggle('night', c.r === 'special'); stageEl.style.setProperty('--glow', RAR[ri].glow);
-  if (!S.preview && !view) commitEgg(S.rar, c);          // the egg is used up now, and the break starts now, so reloading cannot roll it again
   Object.assign(S, { cardRot: 0, cardPitch: 0, cardV: RM ? 0 : 0.9, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: RM ? 0 : 1, target: null });
   eggRoot.visible = false; $('#flash').classList.remove('on'); void $('#flash').offsetWidth; $('#flash').classList.add('on');
   const base = new T.Vector3(0, 0.3, 0); burstAt(base, RM ? 10 : 26, 'box', ['#5A2E1A', '#7B4528', '#9A5E36'], 4.2, 0.13, 1.3, 8, 1.6);
@@ -1004,7 +901,7 @@ function chat(id) {                                   // the usual line, a hint 
   const p = palOf(id), known = p && X.friends.includes(p.id); if (p && !guideOn() && randInt(2)) say3d(id, !known ? p.hint[id] : C.jobs.includes(id) && C.jobs.includes(friendOf(id)) ? p.line[id] : ''); else say3d(id);
 }
 function showFriends(p, then) {                       // only now the pair counts as found
-  X.friends = X.friends.concat(p.id); saveProgress(); renderCafe(true);
+  act({ a: 'pals', id: p.id }); renderCafe(true);
   const pay = p.ids.reduce((a, id) => a + payOf(id, C.jobs), 0), was = p.ids.reduce((a, id) => a + wageOf(id), 0); dlgDone = then || null; AU.reveal(3); buzz([20, 30, 40]); if (ROOM) ROOM.cheer();
   openDlg('Best friends', '<div class="win"><div class="du-team pals">' + p.ids.map(id => '<img alt="" src="' + shot(CH[id]) + '">').join('<b aria-hidden="true">♥</b>') + '</div><h3>Best friends!</h3><p><b>' + CH[p.ids[0]].name + ' and ' + CH[p.ids[1]].name + '</b><br>' + p.title + '</p><p>Together they earn ' + cents(pay) + ' Kaudi an hour instead of ' + was + '.</p><button class="btn primary" type="button" id="dClose">Lovely</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
@@ -1040,16 +937,18 @@ function pickWorker(i) {
 }
 
 /* ---------- the weekly guest: one riddle a week, and a decoration for the right answer. A guest who was missed comes back another week ---------- */
-const GUESTS = SUP.guests, okFor = (v, id) => v.ok.includes(id) || hasTag(id, v.wear), fits = (v, ids) => (v.pals ? PALS.some(p => p.ids.every(id => ids.includes(id))) : ids.every(id => okFor(v, id))), weekLeft = () => { const d = new Date(nowMs()); return 7 - (d.getDay() + 6) % 7; };
+const GUESTS = SUP.guests, okFor = (v, id) => RU.okFor(D, v, id), fits = (v, ids) => RU.fits(D, v, ids), weekKey = () => RU.weekKey(D, nowMs()), weekLeft = () => RU.weekLeft(D, nowMs());
 function guestNow() {                                 // this week's guest, chosen once a week: one the player can already answer, or nearly
-  const wk = weekKey(); if (X.vId && wk <= X.vSeen) return GUESTS.find(v => v.id === X.vId);
-  const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : CHARS.filter(c => FOUND[c.id] && okFor(v, c.id)).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
-  const v = L.find(q => have(q) >= q.need - 1) || L.slice().sort((a, b) => have(b) - have(a))[0]; X.vId = v.id; X.vSeen = wk; return v;       // saved together with the next thing the player does
+  if (!X.vId || weekKey() > X.vSeen) {
+    const have = v => (v.pals ? Math.max(...PALS.map(p => p.ids.filter(id => FOUND[id]).length)) : CHARS.filter(c => FOUND[c.id] && okFor(v, c.id)).length), left = GUESTS.filter(v => !X.deco.includes(v.deco)); let L = left.length ? left : GUESTS; if (L.length > 1) L = L.filter(v => v.id !== X.vId);
+    if (!act({ a: 'host', v: (L.find(q => have(q) >= q.need - 1) || L.slice().sort((a, b) => have(b) - have(a))[0]).id }).ok) return null;
+  }
+  return GUESTS.find(v => v.id === X.vId);
 }
 const guestDone = () => X.vDone >= weekKey(), guestHere = () => (guideOn() || !isOpen('guest') || Object.keys(FOUND).length < 3 || guestDone() ? null : guestNow());
 let guestSig = '';
 function renderGuest(force) {
-  const on = !guideOn() && isOpen('guest') && Object.keys(FOUND).length >= 3, v = on ? guestNow() : null, done = guestDone(), days = weekLeft(), sig = [on, v && v.id, done, days, X.deco.length].join('|'); if (!force && sig === guestSig) return; const same = sig === guestSig; guestSig = sig;
+  const v = !guideOn() && isOpen('guest') && Object.keys(FOUND).length >= 3 ? guestNow() : null, on = !!v, done = guestDone(), days = weekLeft(), sig = [on, v && v.id, done, days, X.deco.length].join('|'); if (!force && sig === guestSig) return; const same = sig === guestSig; guestSig = sig;
   $('#guestPanel').hidden = !on; if (!on) return; const when = days === 1 ? 'tomorrow' : 'in ' + days + ' days';
   $('#guestPill').textContent = done ? 'Next ' + when : days === 1 ? 'Last day' : days + ' days left'; $('#guestPic').src = shot(v); $('#guestName').textContent = v.name;
   $('#guestText').textContent = done ? 'Went home happy. Somebody new comes by ' + when + '.' : v.story; $('#guestBtn').hidden = done; $('#guestBtn').textContent = 'Hear the riddle';
@@ -1070,7 +969,7 @@ function askGuest() {
   });
 }
 function guestHappy(v, pick) {
-  adoptPending(false); if (guestDone()) { dlg.close(); return; } const fresh = !X.deco.includes(v.deco); X.vDone = weekKey(); X.vId = v.id; X.vSeen = weekKey(); addXp(PL.xp.guest); if (fresh) X.deco = X.deco.concat(v.deco); else X.crumbs += CFG.guestCrumbs; saveProgress(); renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
+  const r = act({ a: 'guest', l: pick }), fresh = r.fresh; if (!r.ok) { dlg.close(); return; } renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
   dlgDone = () => { if (fresh) { setTab('cafe'); if (ROOM) ROOM.cheer(); AU.ding(); } };
   openDlg('Thank you', '<div class="win"><div class="du-team pals three">' + '<img alt="" src="' + shot(CH[pick[0]]) + '"><img alt="" src="' + shot(v) + '"><img alt="" src="' + shot(CH[pick[1]]) + '"></div><h3>' + v.name + ' is happy!</h3><p>' + (fresh ? v.thanks : 'You did it again! Your café already has everything I own, so take these.') + '</p><p class="lv-new"><b>' + (fresh ? 'New: ' + v.gives : '+' + crumbTxt(CFG.guestCrumbs)) + '</b></p><button class="btn primary" type="button" id="dClose">' + (fresh ? 'See it in the café' : 'Thank you') + '</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
@@ -1080,11 +979,8 @@ function guestHappy(v, pick) {
    0 first egg in the dark, 1 the lights go on, 2 an egg that changes colour, 3 a first game, 4 third egg, 5 the torn photo, 9 over ---------- */
 const guideOn = () => X.g < 9, wait = ms => new Promise(r => setTimeout(r, ms));
 const guideHint = () => ({ 0: 'Peel me', 2: 'Peel slowly. My foil can change colour!', 4: 'One more. Who is it this time?' })[X.g] || '';
-function guidePick() {                                // the story chooses two of the three: the first is Baku or Nibbin, the third is the best friend of someone already here
-  if (!guideOn() || S.preview || !S.nest) return null; const L = CHARS.filter(c => c.r === S.rar && !FOUND[c.id] && (X.g === 0 ? PALS[0].ids.includes(c.id) : X.g === 4 && FOUND[friendOf(c.id)])); return L.length ? L[randInt(L.length)] : null;
-}
 let guideRun = 0;                                     // goes up whenever the step changes, so an old scene stops by itself
-function guideTo(n) { X.g = n; saveProgress(); guideShow(); }
+function guideTo(n) { act({ a: 'step', g: n }); guideShow(); }
 function guideCard(title, text, label, fn) {
   $('#guideT').textContent = title; $('#guideP').textContent = text; const b = $('#guideBtn'); b.textContent = label; b.onclick = () => { AU.unlock(); fn(); }; $('#guide').hidden = false; b.focus({ preventScroll: true });
 }
@@ -1125,11 +1021,7 @@ const CRUMB = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g 
 const num = n => n.toLocaleString('en-US');
 const money = n => '<span class="cost">' + COIN + num(n) + '<span class="sr"> Kaudi</span></span>', gems = n => '<span class="cost">' + GEM + num(n) + '<span class="sr"> Gems</span></span>';
 const FACES = RAR.map(r => ({ name: r.name + ' egg', svg: eggSvg(r.id) })).concat([{ name: 'Kaudi', svg: COIN }, { name: 'Gem', svg: GEM }, { name: 'Chest', svg: CHEST }]);
-function randInt(n) {                                 // fair whole number from 0 to n - 1
-  const lim = Math.floor(4294967296 / n) * n, a = new Uint32Array(1); do { crypto.getRandomValues(a); } while (a[0] >= lim); return a[0] % n;
-}
-const between = ([a, b]) => a + randInt(b - a + 1);
-function pickW(w) { const ks = Object.keys(w); let x = randInt(ks.reduce((s, k) => s + w[k], 0)); for (const k of ks) { if (x < w[k]) return k; x -= w[k]; } return ks[0]; }
+const randInt = RU.randInt;
 const totalEggs = () => P.nest.length + RAR.reduce((a, r) => a + (INV[r.id] || 0), 0);
 
 let toastT = 0;
@@ -1146,24 +1038,11 @@ function afterChange() {                              // eggs or money changed: 
 
 /* ---------- today: one gift a day and three missions ---------- */
 const crumbTxt = n => num(n) + (n === 1 ? ' crumb' : ' crumbs');
-const today = () => dayKey(nowMs()), giftReady = () => today() > X.giftDay;            // later than the last gift, so turning the clock back gives nothing
-const mCount = m => (X.mDay !== today() ? 0 : m.what === 'kinds' ? X.kinds.length : X[m.what]), mDone = id => X.mDay === today() && X.done.includes(id);
-const weekKey = () => { const d = new Date(nowMs()); return dayKey(new Date(d.getFullYear(), d.getMonth(), d.getDate() - (d.getDay() + 6) % 7).getTime()); };      // the Monday of this week
-function mission(what, game) {                        // counts an opened egg or a won game, pays finished missions, returns what to tell the player
-  if (X.mDay !== today()) Object.assign(X, { mDay: today(), opens: 0, wins: 0, duels: 0, kinds: [], done: [] });
-  const news = [], wk = weekKey();
-  if (today() > X.wLast) { if (X.week !== wk) { X.week = wk; X.wDays = 0; } X.wLast = today(); if (++X.wDays === CFG.weekDays) { W.gems += CFG.weekGems; news.push('Played ' + CFG.weekDays + ' days this week: +' + CFG.weekGems + ' Gems'); } }
-  X[what]++; if (what !== 'opens') addXp(X[what] > (what === 'wins' ? CFG.play : CFG.duel).winsPerDay ? PL.xp.fun : what === 'wins' ? PL.xp.game : PL.xp.duel); if (game && !X.kinds.includes(game)) X.kinds.push(game);
-  CFG.missions.forEach(m => { if (!mDone(m.id) && mCount(m) >= m.goal) { X.done.push(m.id); W.kaudi += m.kaudi; addXp(PL.xp.mission); news.push('Mission done: +' + m.kaudi + ' Kaudi'); } });
-  if (!mDone('all') && CFG.missions.every(m => mDone(m.id))) { X.done.push('all'); X.crumbs += CFG.missionBonusCrumbs; news.push('All missions done: +' + crumbTxt(CFG.missionBonusCrumbs)); }
-  return news;
-}
+const today = () => dayKey(nowMs()), giftReady = () => today() > X.giftDay;
+const mCount = m => { const v = RU.soFar(D, nowMs(), m.what); return m.what === 'kinds' && v ? v.length : v; }, mDone = id => X.mDay >= today() && X.done.includes(id);
 const giftPic = g => (g.egg ? eggSvg(g.egg) : g.gems ? GEM : COIN), giftTxt = g => (g.egg ? RAR[RI[g.egg]].name + ' egg' : g.gems ? g.gems + (g.gems === 1 ? ' Gem' : ' Gems') : g.kaudi + ' Kaudi');
 function takeGift() {
-  adoptPending(false); if (!giftReady()) { renderToday(true); return; }
-  const g = CFG.gifts[X.gift % CFG.gifts.length]; X.gift++; X.giftDay = today(); addXp(PL.xp.gift);
-  if (g.egg) INV[g.egg] = (INV[g.egg] || 0) + 1; else if (g.gems) W.gems += g.gems; else W.kaudi += g.kaudi;
-  saveProgress(); afterChange(); AU.unlock(); AU.pop(); AU.reveal(2); buzz([20, 30, 40]);
+  const r = act({ a: 'gift' }), g = r.gift; if (!r.ok) { renderToday(true); return; } afterChange(); AU.unlock(); AU.pop(); AU.reveal(2); buzz([20, 30, 40]);
   openDlg('Daily gift', '<div class="win"><div class="giftpic">' + giftPic(g) + '</div><h3>' + giftTxt(g) + '</h3><p>Come back tomorrow for the next one. Missing a day never resets your gifts.</p><button class="btn primary" type="button" id="dClose">Nice</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
 }
 let todaySig = '';
@@ -1178,7 +1057,7 @@ function renderToday(force) {
 }
 
 /* games are always open. The first wins of the day pay and warm the next egg, after that they are just for fun */
-const winsToday = () => (X.mDay === today() ? X.wins : 0);
+const winsToday = () => RU.soFar(D, nowMs(), 'wins');
 function playCtx() { const w = winsToday(), c = CFG.play; return { cfg: c, left: Math.max(0, c.winsPerDay - w), hard: w >= c.hardAfter }; }
 const mins = m => m + (m === 1 ? ' minute' : ' minutes');
 let playSig = '';
@@ -1218,11 +1097,6 @@ function dlgShut() { if (!dlgLive) return; dlgLive = dlgHold = false; endGame();
 const dlgClose = dlg.close.bind(dlg); dlg.close = () => { if (dlg.open) { dlgClose(); dlgShut(); } };
 dlg.addEventListener('cancel', e => { e.preventDefault(); if (!dlgHold) dlg.close(); }); dlg.addEventListener('close', () => { if (!dlg.open) dlgShut(); });
 
-function rollChest() {                            // decided and paid out at once, so closing the page never loses a chest
-  const t = CFG.chest, kind = pickW(t.kind);
-  if (kind === 'kaudi') { const n = between(t.kaudi); W.kaudi += n; return { svg: COIN, txt: num(n) + ' Kaudi' }; }
-  const r = pickW(t.egg); INV[r] = (INV[r] || 0) + 1; return { svg: eggSvg(r), txt: RAR[RI[r]].name + ' egg' };
-}
 function finishGame(x, id, win) {
   endGame();
   if (!win) {
@@ -1230,11 +1104,10 @@ function finishGame(x, id, win) {
     openDlg('Game over', '<div class="win">' + eggSvg('common') + '<h3>Not this time</h3><p>Have another go, or try a different game.</p><div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">Try again</button><button class="btn" type="button" id="dClose">' + (guideOn() ? 'Go on' : 'Close') + '</button></div></div>');
     onDlg('#dAgain', () => startGame(id)); onDlg('#dClose', () => dlg.close()); (dlgB.querySelector('#dAgain') || dlgB.querySelector('#dClose')).focus(); return;
   }
-  adoptPending(false); const paid = playCtx().left > 0, had = P.nest.length, x0 = X.xp; if (paid) W.kaudi += x.cfg.kaudi;
-  const cut = paid && warmNest(x.cfg.warmMinutes * MIN), born = P.nest.length > had, chest = paid && randInt(10000) < x.cfg.chest * 10000 ? rollChest() : null, news = mission('wins', id); saveProgress();
+  const r = act({ a: 'win', g: id }), paid = r.paid, cut = r.warm, born = r.born > 0, h = r.chest, chest = h && (h.egg ? { svg: eggSvg(h.egg), txt: RAR[RI[h.egg]].name + ' egg' } : { svg: COIN, txt: num(h.kaudi) + ' Kaudi' }), news = newsTxt(r);
   afterChange(); AU.reveal(2); buzz([20, 30, 40]);
   const tour = guideOn(), ready = born && !lockInfo() && !tour, again = !ready && !tour;
-  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + '<li>+' + (X.xp - x0) + ' XP</li>' + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
+  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + (r.xp ? '<li>+' + r.xp + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
     + (chest ? '<div class="win" id="dChest"><div class="wobble" style="width:96px">' + CHEST + '</div><button class="btn primary" type="button" id="dOpen">Open the chest you found</button></div>' : '')
     + '<div class="dlg-foot">' + (ready ? '<button class="btn primary" type="button" id="dEgg">Open your egg</button>' : again ? '<button class="btn primary" type="button" id="dAgain">Play again</button>' : '') + '<button class="btn' + (tour ? ' primary' : '') + '" type="button" id="dClose">' + (tour ? 'Go on' : 'Close') + '</button></div></div>');
   onDlg('#dOpen', () => { $('#dChest').innerHTML = '<div style="width:72px">' + chest.svg + '</div><b>' + chest.txt + '</b>'; AU.pop(); AU.reveal(3); buzz(40); });
@@ -1243,7 +1116,7 @@ function finishGame(x, id, win) {
 }
 
 /* ---------- card duels: the rules and the fight are in duel.js. Nothing is ever bet or lost ---------- */
-const DU = SUP.duel.makeRules(CHARS, c => CFG.duel.cost[c.r], CFG.duel.stars, n => randInt(n)), duelsLeft = () => Math.max(0, CFG.duel.winsPerDay - (X.mDay === today() ? X.duels : 0));
+const DU = SUP.duel.makeRules(CHARS, c => CFG.duel.cost[c.r], CFG.duel.stars, n => randInt(n)), duelsLeft = () => Math.max(0, CFG.duel.winsPerDay - RU.soFar(D, nowMs(), 'duels'));
 const myCards = () => CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[b.r] - RI[a.r]).map(boost), lvTag = id => (lvOf(id) > 1 ? '<i class="du-star lv">Lv ' + lvOf(id) + '</i>' : '');
 /* two best friends in one team make each other stronger. Only pairs the player has already found, the others stay a secret */
 const duelPal = team => PALS.find(p => X.friends.includes(p.id) && p.ids.every(id => team.some(c => c.id === id))), bond = team => { const p = duelPal(team), f = 1 + CFG.duel.friends; return p ? team.map(c => (p.ids.includes(c.id) ? Object.assign({}, c, { hp: Math.round(c.hp * f), atk: Math.round(c.atk * f), def: Math.round(c.def * f), spd: Math.round(c.spd * f), pal: true }) : c)) : team; };
@@ -1264,7 +1137,7 @@ function pickTeam(net, go) {                          // net: for a duel against
   const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>' + (duelPal(T3) ? '<b class="pal">♥ ' + duelPal(T3).ids.map(id => CH[id].name).join(' and ') + ' +' + Math.round(CFG.duel.friends * 100) + '%</b>' : '');
     dlgB.querySelectorAll('[data-t]').forEach(b => { const on = T3.some(c => c.id === b.dataset.t); b.setAttribute('aria-pressed', on); }); $('#duGo').disabled = !DU.legal(T3); };
   $('#duPick').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; const c = L.find(x => x.id === b.dataset.t), at = T3.indexOf(c); if (at >= 0) T3 = T3.filter(x => x !== c); else if (T3.length < 3) T3 = T3.concat(c); else { $('#duCount').innerHTML = '<b class="over">You have 3 cards. Tap one of them to take it out first.</b>'; AU.bad(); return; } AU.tick(); draw(); });
-  onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; adoptPending(false); X.team = T3.map(c => c.id); saveProgress(); if (go) go(T3); else if (net) NET.lobby(T3); else startDuel(T3); }); draw(); dlg.scrollTop = 0;
+  onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; act({ a: 'team', l: T3.map(c => c.id) }); if (go) go(T3); else if (net) NET.lobby(T3); else startDuel(T3); }); draw(); dlg.scrollTop = 0;
 }
 async function duelOnline() {                         // needs an ID and a connection first
   AU.unlock(); const b = $('#netBtn'); b.disabled = true; const ok = await NET.ready(); renderDuel(true); if (dlg.open) return; if (!ok) { toast('Online duels cannot be reached right now'); return; } if (!NET.me()) { NET.askNew(false, () => { if (NET.me()) pickTeam(true); }); return; } pickTeam(true);
@@ -1277,10 +1150,10 @@ function startDuel(raw, net, left) {                  // net: the real player fr
   stopGame = () => { stop(); if (left) left(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
 }
 function endDuel(win, team, net, gone) {                         // pays at once, then hands back what the last button opens
-  let paid = false, news = []; const x0 = X.xp; if (net && !win && gone !== 'me') { adoptPending(false); addXp(PL.xp.tried); saveProgress(); duelRedraw = true; } if (win) { adoptPending(false); if (net) { addXp(PL.xp.online); NET.me().wins++; } paid = duelsLeft() > 0; if (paid) W.kaudi += CFG.duel.kaudi; news = mission('duels'); saveProgress(); duelRedraw = true; } const got = X.xp - x0;      // the coins on screen wait for the end of the fight, or they would give the winner away
+  const r = net ? act({ a: 'net', d: net.duel, end: win ? 'won' : gone === 'me' ? 'left' : 'lost' }) : win ? act({ a: 'vis' }) : NOT, paid = r.paid, news = newsTxt(r), got = r.xp; if (net && win && NET.me()) NET.me().wins++; duelRedraw = r.ok;      // the server asks its referee how a duel against a real player ended. The coins on screen wait for the end of the fight, or they would give the winner away
   return () => {
     endGame(); if (win) { AU.win(); buzz([20, 30, 40, 30, 60]); } else AU.lose();
-    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + '<li>+' + got + ' XP</li>' + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (net ? '<p>' + (gone === 'foe' ? NET.esc(net.name) + ' left the duel.' : 'You beat ' + NET.esc(net.name) + '!') + '</p>' : '') : net ? '<p>' + (gone === 'me' ? 'You left the duel.' : NET.esc(net.name) + ' won this time. You lost nothing' + (got ? ' and got ' + got + ' XP' : '') + '.') + '</p>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
+    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (got ? '<li>+' + got + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (net ? '<p>' + (gone === 'foe' ? NET.esc(net.name) + ' left the duel.' : 'You beat ' + NET.esc(net.name) + '!') + '</p>' : '') : net ? '<p>' + (gone === 'me' ? 'You left the duel.' : NET.esc(net.name) + ' won this time. You lost nothing' + (got ? ' and got ' + got + ' XP' : '') + '.') + '</p>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
       + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">' + (net ? 'Next player' : 'Next visitor') + '</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
     onDlg('#dTeam', () => pickTeam(!!net)); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => (net ? NET.lobby(team) : startDuel(team))).focus();
   };
@@ -1288,7 +1161,7 @@ function endDuel(win, team, net, gone) {                         // pays at once
 
 /* ---------- shop ---------- */
 const priceOf = r => (r === 'special' ? { gems: CFG.specialGems } : { kaudi: CFG.eggPrice[r] });
-const canPay = p => (p.gems ? W.gems >= p.gems : W.kaudi >= p.kaudi), pay = p => { if (p.gems) W.gems -= p.gems; else W.kaudi -= p.kaudi; };
+const canPay = p => (p.gems ? W.gems >= p.gems : W.kaudi >= p.kaudi);
 const priceTag = p => (p.gems ? gems(p.gems) : money(p.kaudi));
 let armed = null;                                     // expensive things ask for a second tap
 function arm(b, p) {
@@ -1310,7 +1183,7 @@ function showOdds() {                                 // every random thing in t
   onDlg('#dClose', () => dlg.close()).focus(); dlg.scrollTop = 0;
 }
 let shopSeg = 'eggs';
-const freeNow = p => !!p.free && Object.keys(FOUND).length >= 3, costOf = p => (freeNow(p) ? 0 : p.kaudi);
+const costOf = p => RU.priceOf(D, p), freeNow = p => !costOf(p);
 function renderShop() {
   const gift = PIECES.some(p => freeNow(p) && !X.own.includes(p.id)); const shopOn = isOpen('shop'), dressOn = isOpen('clothes'); $('#shopDot').hidden = !gift || !dressOn || !shopOn || guideOn(); $('#segDot').hidden = !gift || !dressOn; $('#shopLock').hidden = shopOn; $('#shopLock').innerHTML = shopOn ? '' : lockCard('shop'); $('#shopSeg').hidden = !shopOn;
   document.querySelectorAll('#shopSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === shopSeg)); $('#eggShop').hidden = !shopOn || shopSeg !== 'eggs'; $('#rackShop').hidden = !shopOn || shopSeg !== 'clothes'; $('#rackSub').hidden = !dressOn;
@@ -1319,19 +1192,14 @@ function renderShop() {
 }
 function buyEgg(r, b) {
   adoptPending(false); const p = priceOf(r); if (!isOpen('shop') || !canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
-  pay(p); INV[r] = (INV[r] || 0) + 1; saveProgress(); afterChange(); AU.unlock(); AU.ding(); buzz(20); toast(RAR[RI[r]].name + ' egg added to your eggs');
+  if (!act({ a: 'buy', r }).ok) { renderShop(); return; } afterChange(); AU.unlock(); AU.ding(); buzz(20); toast(RAR[RI[r]].name + ' egg added to your eggs');
 }
 
 /* ---------- the dressing room: try anything on, wear what you own, buy the rest ---------- */
 const pieceTile = (p, mark, on) => '<button class="alb piece" type="button" data-p="' + p.id + '"' + (on === undefined ? '' : ' aria-pressed="' + on + '"') + '><img alt="" src="' + pieceShot(p) + '"><span>' + p.name + '</span><small>' + (mark || (costOf(p) ? money(costOf(p)) : 'Free')) + '</small></button>';
 let FITTING = null, lastDressed = '';                 // FITTING: the turning model in the open dressing room
-function wearNow(id, slot, piece) {                   // piece: '' takes it off
-  adoptPending(false); if (!FOUND[id] || (piece && !X.own.includes(piece))) return; const w = Object.assign({}, wornBy(id)); if (piece) w[slot] = piece; else delete w[slot];
-  const all = Object.assign({}, X.wear); if (Object.keys(w).length) all[id] = w; else delete all[id]; X.wear = all; saveProgress();
-}
-function buyPiece(p) {                                // true when it is theirs now
-  adoptPending(false); const n = costOf(p); if (X.own.includes(p.id)) return true; if (W.kaudi < n || !isOpen('clothes')) return false; W.kaudi -= n; X.own = X.own.concat(p.id); saveProgress(); return true;
-}
+const wearNow = (id, slot, piece) => act({ a: 'wear', id, s: slot, p: piece });          // piece: '' takes it off
+const buyPiece = p => X.own.includes(p.id) || act({ a: 'piece', id: p.id }).ok;          // true when it is theirs now
 function openRoom(id, piece) {
   const L = CHARS.filter(c => FOUND[c.id]); if (!L.length || stopGame) return; let at = Math.max(0, L.findIndex(c => c.id === (id || lastDressed))), trial = piece && !X.own.includes(piece) ? PIECE[piece] : null, slot = piece ? PIECE[piece].slot : 'hat', sure = 0, sureT = 0, held = null;
   openDlg('Dressing room', '<div class="panel-head"><h3>Dressing room</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="dr-stage"><canvas id="drPic" width="480" height="480" role="img"></canvas><button class="btn dr-nav" type="button" id="drPrev" aria-label="Previous character">‹</button><b id="drName" role="status"></b><button class="btn dr-nav" type="button" id="drNext" aria-label="Next character">›</button></div><div class="seg" id="drSlots" role="group" aria-label="Places to wear something">'
@@ -1411,8 +1279,7 @@ function viewChar(id) {
 }
 
 function levelUp(id) {                                 // spends the crumbs, returns what is new, or null when it did not happen
-  adoptPending(false); const c = CH[id], cost = lvCost(c); if (!FOUND[id] || lvOf(id) >= LV.max || X.crumbs < cost) return null;
-  X.crumbs -= cost; X.lv = Object.assign({}, X.lv, { [id]: lvOf(id) + 1 }); saveProgress(); return LV_NEW[lvOf(id)] || '';
+  return act({ a: 'up', id }).ok ? LV_NEW[lvOf(id)] || '' : null;
 }
 function askLevel(id, news) {
   const c = CH[id], lv = lvOf(id), max = lv >= LV.max, cost = lvCost(c), can = X.crumbs >= cost, next = Object.keys(LV_NEW).find(n => n > lv); if (!dlg.open) dlgDone = () => { redress(); renderFound(); };
@@ -1428,15 +1295,14 @@ function askMake(id) {                                // spend crumbs on a chara
   onDlg('#dClose', () => dlg.close());
   onDlg('#dMake', () => {
     if (!idleNow()) { dlg.close(); toast('Finish the egg you are opening first'); return; }
-    adoptPending(false); if (FOUND[id] || X.crumbs < cost) { dlg.close(); renderFound(); return; }
-    X.crumbs -= cost; FOUND[id] = 1; const news = hire(c).concat(checkPages()); saveProgress(); renderPurse(); renderShop(); dlg.close(); renderFound(); viewChar(id); const rn = $('#rvNew'); rn.textContent = 'New'; rn.hidden = false; S.news = news;
+    const r = act({ a: 'make', id }), news = newsTxt(r); if (!r.ok) { dlg.close(); renderFound(); return; } renderPurse(); renderShop(); dlg.close(); renderFound(); viewChar(id); const rn = $('#rvNew'); rn.textContent = 'New'; rn.hidden = false; S.news = news;
   });
 }
 
 $('#tillBtn').addEventListener('click', collect);
 $('#guestBtn').addEventListener('click', () => { AU.unlock(); askGuest(); });
 $('#skipBtn2').addEventListener('click', guideEnd);
-$('#bestBtn').addEventListener('click', () => { adoptPending(false); settle(); C.jobs = bestTeam(FOUND, X.friends); saveProgress(); renderCafe(true); if (ROOM) ROOM.cheer(); toast('Your best team is on the job'); });
+$('#bestBtn').addEventListener('click', () => { adoptPending(false); act({ a: 'jobs', l: bestTeam(FOUND, X.friends) }); renderCafe(true); if (ROOM) ROOM.cheer(); toast('Your best team is on the job'); });
 $('#jobs').addEventListener('click', e => { const b = e.target.closest('[data-job]'); if (b) pickWorker(+b.dataset.job); });
 $('#giftBtn').addEventListener('click', takeGift);
 $('#oddsBtn').addEventListener('click', showOdds);
@@ -1459,11 +1325,11 @@ function installHelp() {
   const m = NET.me(), had = Object.keys(FOUND).length > 0;
   // on an iPhone the game on the home screen keeps its own save, apart from the one in the browser. The ID carries it over
   const move = !IOS ? '' : m ? '<p>The new icon starts empty. Open it, choose <b>I already have an ID</b> and log in as <b>' + NET.esc(m.name) + '</b> with your password. Then your game is back.</p>' + (m.pass === true ? '' : '<button class="btn" type="button" id="inPass">First choose a password</button>')
-    : had ? '<p><b>First make a player ID.</b> The new icon starts empty, and only an ID can bring your game along.</p><button class="btn" type="button" id="inNew">Make my ID</button>' : '';
+    : had ? '<p>The new icon starts with a new game. Create your ID there, then you can play it on any phone.</p>' : '';
   openDlg('Install SupEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SupEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
     ? '<li>Tap the <b>Share</b> button of your browser, the square with an arrow. If you cannot see it, tap the three dots first.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>'
     : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + CFG.siteUrl.replace('https://', '') + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
-  onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp)); onDlg('#inNew', async () => { if (await NET.ready()) NET.askNew(false); else toast('No connection right now. Please try again.'); });
+  onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp));
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
 window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
@@ -1495,42 +1361,40 @@ $('#testSwitch').addEventListener('change', e => {       // owner-only: lets the
   if (!idleNow()) { e.currentTarget.checked = TEST; return; }
   TEST = e.currentTarget.checked; if (S.preview) loadEgg(S.rar, true); else updateTray();
 });
-$('#refillBtn').addEventListener('click', () => {
-  if (!TEST || !idleNow()) return; Object.assign(P, newNest()); saveProgress(); refreshAll(); say('The nest is full again.');
-});
+async function cheat(fn, said) {                      // changes the game from outside the rules. With an ID only the test server on this PC goes along with it (tools/dev_server.py), the real one never does
+  if (!DEV || !TEST || !idleNow()) return; adoptPending(false); fn();
+  if (STORE.uid) try { const s = JSON.parse(JSON.stringify(D)); await NET.push(); remote((await NET.call('test', { save: s })).save); } catch (e) { say('That did not work: ' + e.text); return; } else { STORE.rev++; saveProgress(); }
+  refreshAll(); renderMe(); say(said);
+}
+$('#refillBtn').addEventListener('click', () => cheat(() => { Object.assign(P, { nest: RU.newGame(nowMs()).p.nest, nextAt: 0 }); }, 'The nest is full again.'));
 const say = s => { $('#toolMsg').textContent = s; };       // owner tools answer next to their buttons, the stage may be off screen
-$('#moneyBtn').addEventListener('click', () => { if (!TEST || !idleNow()) return; W.kaudi += 10000; W.gems += 100; saveProgress(); afterChange(); say('Added to your purse.'); });
+$('#moneyBtn').addEventListener('click', () => cheat(() => { W.kaudi += 10000; W.gems += 100; }, 'Added to your purse.'));
 $('#skipBtn').addEventListener('click', () => {
   if (!TEST || !idleNow()) return; if (!P.nextAt) { say('The nest is full, so no egg is on its way.'); return; }
-  P.nextAt = nowMs() + 10e3; saveProgress(); renderClock(true); say('The next egg arrives in 10 seconds.');
+  cheat(() => { P.nextAt = nowMs() + 10e3; }, 'The next egg arrives in 10 seconds.');
 });
-$('#day14Btn').addEventListener('click', () => { if (!TEST || !idleNow()) return; setOpenedToday(14); say('Today is at 14 of 15. One more egg and the daily limit starts.'); });
-$('#newDayBtn').addEventListener('click', () => { if (!TEST || !idleNow()) return; setOpenedToday(0); say('Today is back to 0 of 15.'); });
+const setOpenedToday = n => { P.day = dayKey(nowMs()); P.opened = n; };
+$('#day14Btn').addEventListener('click', () => cheat(() => setOpenedToday(14), 'Today is at 14 of 15. One more egg and the daily limit starts.'));
+$('#newDayBtn').addEventListener('click', () => cheat(() => setOpenedToday(0), 'Today is back to 0 of 15.'));
 let armT = 0;
 $('#resetBtn').addEventListener('click', e => {           // two taps, because the viewer cannot show a confirm dialog
   if (!TEST || !idleNow()) return; const b = e.currentTarget;
   if (!armT) { b.textContent = 'Tap again to reset everything'; armT = setTimeout(() => { armT = 0; b.textContent = 'Reset everything'; }, 4000); return; }
-  clearTimeout(armT); armT = 0; b.textContent = 'Reset everything'; resetAll(); say('Everything was reset to a new game.');
+  clearTimeout(armT); armT = 0; b.textContent = 'Reset everything'; cheat(() => put(RU.newGame(nowMs())), 'Everything was reset to a new game.');
 });
 
 /* ---------- online: see online.js ---------- */
-const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg, onDlg, endGame, docNow, clean, handleRemote, saveProgress, takeSave, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
+const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg, onDlg, endGame, remote, setClock, takeSave, alone, renderSaveNote, afterChange, whole: RU.whole, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
   onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.free || m.pass === false); NET.pals.paint(); b.classList.toggle('news', on); b.title = !on ? '' : m.free ? 'You can pick a new name' : 'Choose a password'; },
-  startOver: () => { Object.assign(STORE, { cloud: false, ref: null, uid: null, pending: null, dirty: false, rev: 0 }); freshState(); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
+  startOver: () => { Object.assign(STORE, { rev: 0, uid: null, pending: null, todo: newLog() }); put(RU.newGame(nowMs())); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
   pickFor: go => pickTeam(true, go), mayDuel: () => (!isOpen('online') ? 'Duels with friends open at level ' + PL.unlock.online + '.' : Object.keys(FOUND).length < 3 ? 'Meet 3 characters first, then you can duel.' : ''), cards: () => Object.keys(FOUND).length, free: () => !dlg.open && !guideOn() && !stageEl.classList.contains('popup'),          // free: nothing is going on that an invitation would interrupt
-  eggSvg, rars: RAR, has: id => X.got.includes(id) && !STORE.pending, mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !guideOn() && idleNow(),
+  eggSvg, rars: RAR, has: id => X.got.includes(id), mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !guideOn() && idleNow(),
   pic: id => (CH[id] ? { name: CH[id].name, pic: shot(CH[id], true) } : null),
   giftGems: CFG.giftGems, things: k => (k === 'egg' ? RAR.filter(r => r.id !== 'special' && INV[r.id] > 0).map(r => ({ id: r.id, name: r.name, n: INV[r.id], pic: '<span class="q">' + eggSvg(r.id) + '</span>' }))          // what can be given to a friend
     : k === 'char' ? (Object.keys(FOUND).length > 3 ? CHARS.filter(c => FOUND[c.id] && c.r !== 'special').map(c => ({ id: c.id, name: c.name, pic: '<img alt="" src="' + shot(c) + '">', warn: c.name + ' moves out completely' + ((X.lv[c.id] || 1) > 1 ? ', and its upgrades are lost' : '') + (C.jobs.includes(c.id) ? ', and leaves its job in your café' : '') + '.' })) : [])
     : k === 'piece' ? PIECES.filter(p => X.own.includes(p.id) && !p.free).map(p => ({ id: p.id, name: p.name, pic: '<img alt="" src="' + pieceShot(p) + '">' })) : [100, 500, 1000, 2500, 5000, 10000].filter(n => n <= W.kaudi).map(n => ({ id: 'k' + n, n0: n, name: num(n), pic: '<span class="q">' + COIN + '</span>' }))),
-  gave: (t, rev) => {                                    // the server has taken it out of the save there. clean() then also takes the character out of the café, the team and the clothes
-    adoptPending(false); settle(); W.gems = Math.max(0, W.gems - CFG.giftGems); if (t.what === 'egg') INV[t.it] = Math.max(0, (INV[t.it] || 0) - t.n); else if (t.what === 'kaudi') W.kaudi = Math.max(0, W.kaudi - t.n); else if (t.what === 'piece') X.own = X.own.filter(p => p !== t.it); else delete FOUND[t.it];
-    STORE.rev = Math.max(STORE.rev, rev); applyState(clean(docNow())); saveProgress(); renderMe(); if (idleNow()) refreshAll(); else afterChange(); },
   moved: p => { const c = CH[p.char], w = PIECE[p.piece]; return c ? '<figure class="gf-big"><img alt="" src="' + shot(c, true) + '"><figcaption>' + c.name + ' moves in with you!</figcaption></figure>' : w ? '<figure class="gf-big"><img alt="" src="' + pieceShot(w) + '"><figcaption>' + w.name + '</figcaption></figure>' + (isOpen('clothes') ? '' : '<p>You can wear it from level ' + PL.unlock.clothes + '.</p>') : ''; },
-  give: list => {                                        // presents from the admin panel and from friends. Each one is remembered in the save, so it can never count twice
-    const n = v => toInt(v, 0, 1e6) || 0; list.forEach(p => { W.kaudi = Math.min(1e9, W.kaudi + n(p.kaudi)); W.gems = Math.min(1e6, W.gems + n(p.gems)); RAR.forEach(r => { const e = n((p.eggs || {})[r.id]); if (e) INV[r.id] = Math.min(999, (INV[r.id] || 0) + e); }); const c = CH[p.char], w = PIECE[p.piece];
-      if (c) { if (FOUND[c.id]) X.crumbs += CFG.crumbs[c.r]; FOUND[c.id] = (FOUND[c.id] || 0) + 1; if (FOUND[c.id] === 1) hire(c); } if (w) { if (X.own.includes(w.id)) W.kaudi += w.kaudi; else X.own = X.own.concat(w.id); } X.got = X.got.concat(p.id).slice(-60); }); checkPages(); saveProgress(); refreshAll(); },
-  hold: v => { dlgHold = v; }, nameGems: CFG.nameGems, gems: () => W.gems, gemTag: gems, paid: (n, rev) => { adoptPending(false); W.gems = Math.max(0, W.gems - n); STORE.rev = Math.max(STORE.rev, rev); saveProgress(); afterChange(); } });
+  hold: v => { dlgHold = v; }, nameGems: CFG.nameGems, gems: () => W.gems, gemTag: gems });
 
 /* ---------- frame loop ---------- */
 let last = performance.now(), first = true, lastPP = -1;
@@ -1561,7 +1425,7 @@ if (DEV) $('#devPanel').hidden = false;
 if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
-bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.pals.start(); NET.welcome(guideOn() && !Object.keys(FOUND).length).then(() => { setTimeout(NET.askKeep, 1500); }); });      // one question at a time: first the ID, then the storage
+bootProgress().catch(() => { put(RU.newGame(nowMs())); if (STORE.uid) STORE.rev = 0; STORE.booted = true; }).then(() => { RU.arrive(D, nowMs()); startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.pals.start(); NET.welcome(guideOn() && !Object.keys(FOUND).length).then(() => { setTimeout(NET.askKeep, 1500); }); });      // one question at a time: first the ID, then the storage
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { NET, addXp, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { NET, RU, D, act, cheat, remote, adoptPending, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, C, INV, FOUND, sharePic, collect, setJob, bestTeam, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, startNext, loadEgg, finishGame, afterChange, setTab, shot, lockInfo, now: nowMs, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
