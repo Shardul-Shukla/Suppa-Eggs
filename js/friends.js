@@ -7,12 +7,12 @@ const QUICK = ['Hi!', 'Want to duel?', 'Good game!', 'One more?', 'Not now, sorr
 
 SUP.makeFriends = (g, n) => {
   const { openDlg, onDlg, dlg, AU, toast } = g, { call, esc, busy, fail } = n, q = s => dlg.querySelector(s), $ = s => document.querySelector(s), el = $('#pals');
-  let news = { on: [], asks: 0, new: [], duels: [] }, whose = '', timer = 0, asking = false, again = false, touched = Date.now(), talked = 0, started = false, shown = '', no = new Set();          // shown: the invitation that already had its pop-up, no: rooms this player said no to
+  let news = { on: [], asks: 0, new: [], duels: [] }, whose = '', timer = 0, asking = false, again = false, touched = Date.now(), talked = 0, started = false, shown = '', no = new Set(), crowd = 1, waits = 0, ear = '', seen, full = 0, hot = 0;          // shown: the invitation that already had its pop-up, no: rooms this player said no to, crowd: friends and requests sent, ear and seen: the pass for the tiny check and the last mark it gave, full: when everything was asked for, hot: just logged in, listen closely until then
   const count = () => news.asks + news.new.reduce((a, x) => a + x.n, 0) + news.duels.length, open = () => { const l = q('#chLog'); return l && dlg.open ? l.dataset.id : ''; };          // open: the friend whose chat is on the screen
 
   /* ---------- the bubble ---------- */
   function paint() {
-    const m = n.me(); if (whose !== (m ? m.id : '')) { whose = m ? m.id : ''; news = { on: [], asks: m ? m.asks : 0, new: [], duels: [] }; if (started && m) beat(); }
+    const m = n.me(); if (whose !== (m ? m.id : '')) { whose = m ? m.id : ''; crowd = 1; waits = 0; ear = ''; seen = undefined; full = 0; if (started && m) hot = Date.now() + 90000; news = { on: [], asks: m ? m.asks : 0, new: [], duels: [] }; if (started && m) beat(); }
     const c = count(), on = news.on.length, a = $('#palsNew'), b = $('#palsOn'); a.hidden = !c; a.textContent = c > 99 ? '99+' : c; b.hidden = !on; b.textContent = on;
     el.setAttribute('aria-label', 'Friends' + (on ? ', ' + on + ' online' : '') + (c ? ', ' + c + ' new' : ''));
   }
@@ -29,15 +29,20 @@ SUP.makeFriends = (g, n) => {
   });
 
   /* ---------- the beat ---------- */
-  const plan = ms => { clearTimeout(timer); timer = setTimeout(beat, ms); };
-  const pace = () => (open() ? (Date.now() - talked < 60000 ? 4000 : 10000) : news.on.length ? 20000 : 45000);          // quick while chatting, slow when nobody is there. Every beat costs the database something
+  const plan = ms => { clearTimeout(timer); timer = setTimeout(tick, ms); };
+  const pace = () => (open() ? (Date.now() - talked < 60000 ? 3000 : 8000) : Date.now() < hot ? 8000 : news.on.length ? 10000 : crowd ? 30000 : 60000);          // quick while chatting, slower when nobody is there
+  const deaf = () => !started || !n.me() || document.hidden || Date.now() - touched > IDLE;
+  async function tick() {                                // the tiny check: one database command. Only when something is new, or now and then to stay online, the beat asks for everything
+    clearTimeout(timer); if (deaf()) return; if (asking) { again = true; return; } if (!ear || Date.now() - full > (crowd ? 85000 : 600000)) { beat(); return; }
+    asking = true; let v = seen; try { v = (await call('peek', { ear })).n; } catch (e) { if (e.code !== 'net') ear = ''; } asking = false; if (again || !ear || v !== seen) { again = false; beat(); } else plan(pace());
+  }
   async function beat() {
-    clearTimeout(timer); const m = n.me(); if (!started || !m || document.hidden || Date.now() - touched > IDLE) return; if (asking) { again = true; return; } asking = true; const chat = open();
-    try { const r = await call('beat', chat ? { chat } : {}); if (n.me() && n.me().id === m.id) take(r, chat); } catch (e) { if (e.code === 'auth') n.gone(m.id); }
+    clearTimeout(timer); const m = n.me(); if (deaf()) return; if (asking) { again = true; return; } asking = true; const chat = open();
+    try { const r = await call('beat', chat ? { chat } : {}); if (n.me() && n.me().id === m.id) { const was = seen; full = Date.now(); ear = r.ear || ''; seen = r.n; take(r, chat); if (was !== undefined && r.n && r.n !== was && 'ST'.includes(r.n[0])) n.told(r.n[0]); } } catch (e) { if (e.code === 'auth') n.gone(m.id); }
     asking = false; if (again) { again = false; beat(); } else plan(pace());
   }
   function take(r, chat) {
-    const was = news, m = n.me(); news = { on: r.on, asks: r.asks, new: r.new, duels: r.duels.filter(d => !no.has(d.room)) }; if (m.asks !== r.asks) { m.asks = r.asks; n.keep(); }
+    const was = news, m = n.me(); if (r.friends) crowd = r.friends; else if (!waits) crowd = 0; news = { on: r.on, asks: r.asks, new: r.new, duels: r.duels.filter(d => !no.has(d.room)) }; if (m.asks !== r.asks) { m.asks = r.asks; n.keep(); }
     paint(); const fresh = r.new.find(x => x.n > ((was.new.find(y => y.id === x.id) || {}).n || 0)); if (fresh && g.free()) { toast(fresh.name + ' sent you a message'); AU.tick(); }
     if (chat && open() === chat) drawChat(r.chat); calls();
     const sig = v => JSON.stringify([[...v.on].sort(), v.asks, v.new]); if (q('#frList') && (stale || sig(was) !== sig(news))) reload();
@@ -45,7 +50,7 @@ SUP.makeFriends = (g, n) => {
   function start() {
     started = true; paint(); beat();
     const wakeUp = () => { const slept = Date.now() - touched > IDLE; touched = Date.now(); if (slept) beat(); }; ['pointerdown', 'keydown'].forEach(k => window.addEventListener(k, wakeUp, { passive: true, capture: true }));
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); beat(); } else if (n.me()) { clearTimeout(timer); call('beat', { off: true }).catch(() => {}); } });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); beat(); } else if (n.me()) { clearTimeout(timer); if (crowd) call('beat', { off: true }).catch(() => {}); } });
     window.addEventListener('online', beat); setInterval(() => { if (news.duels.length && g.free()) calls(); }, 1500);          // an invitation waits until the game on the screen is over
   }
 
@@ -72,7 +77,7 @@ SUP.makeFriends = (g, n) => {
     const btn = (op, p, text, cls) => '<button class="btn ' + (cls || 'quiet') + '" type="button" data-op="' + op + '" data-id="' + p.id + '" aria-label="' + text + ': ' + esc(p.name) + (op === 'chat' && p.new ? ', ' + p.new + ' new' : '') + '">' + text + (op === 'chat' && p.new ? '<em class="badge">' + p.new + '</em>' : '') + '</button>';
     const row = (p, small, btns) => '<li><i class="' + (p.on ? 'on' : '') + '">' + p.lv + '</i><span><b>' + esc(p.name) + '</b><small class="' + (p.on ? 'on' : '') + '">' + small + '</small></span>' + btns + '</li>', part = (t, X) => (X.length ? '<h4>' + t + '</h4><ul class="fr">' + X.join('') + '</ul>' : '');
     const draw = r => {
-      const m = n.me(); if (!m) return; m.asks = news.asks = r.asks.length; n.keep(); L = r.friends; news.on = L.filter(p => p.on).map(p => p.id); news.new = L.filter(p => p.new).map(p => ({ id: p.id, name: p.name, n: p.new })); paint(); if (!box.isConnected) return; const on = news.on.length;
+      const m = n.me(); if (!m) return; m.asks = news.asks = r.asks.length; n.keep(); L = r.friends; waits = r.sent.length; crowd = L.length + waits; news.on = L.filter(p => p.on).map(p => p.id); news.new = L.filter(p => p.new).map(p => ({ id: p.id, name: p.name, n: p.new })); paint(); if (!box.isConnected) return; const on = news.on.length;
       box.innerHTML = part('Friend requests', r.asks.map(p => row(p, 'Wants to be your friend', btn('accept', p, 'Accept', 'primary') + btn('unfriend', p, 'No'))))
         + (L.length ? part('Your friends' + (on ? ', ' + on + ' online' : ''), L.map(p => row(p, p.on ? 'Online now' : p.ago === null ? 'Not online' : ago(p.ago), btn('chat', p, 'Chat', p.on ? 'primary' : '') + (p.on ? btn('duel', p, 'Duel', 'plain') : '')))) : '<p class="sub">No friends yet. Ask a friend for their ID name and type it below.</p>') + part('Waiting for an answer', r.sent.map(p => row(p, 'Has not answered yet', btn('unfriend', p, 'Take back'))));
     };

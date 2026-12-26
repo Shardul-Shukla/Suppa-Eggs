@@ -693,7 +693,7 @@ function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
   el.textContent = STORE.cloud && STORE.canWrite
     ? (!STORE.synced ? 'Waiting for the online save to answer. Until then, progress is kept on this device.'
-      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Progress is saved online with your ID, so your ID name and password bring it back on any phone.')
+      : STORE.failed ? "Couldn't reach your saved progress just now. Your progress is kept on this device and goes online when the connection is back." : 'Your game is saved on this device at once. A copy goes online with your ID every few minutes and when you close the game, so your ID name and password bring it back on any phone.')
     : STORE.lsOk ? 'Progress is saved on this device.' : 'This browser is blocking saving, so your progress will be lost when you close the page.';
 }
 function saveProgress() {                             // called when something really changed, never on load and never from a timer
@@ -1549,7 +1549,7 @@ if (DEV) $('#devPanel').hidden = false;
 if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
-bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.welcome(guideOn() && !Object.keys(FOUND).length); NET.pals.start(); if ((INSTALLED || Object.keys(FOUND).length) && navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); });      // asks the phone not to clear the save when space is low
+bootProgress(4000).catch(() => { freshState(); STORE.booted = true; }).then(() => { const born = syncNest(); if (nestUnsaved || born) { nestUnsaved = false; saveProgress(); } startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.pals.start(); NET.welcome(guideOn() && !Object.keys(FOUND).length).then(() => { setTimeout(NET.askKeep, 1500); }); });      // one question at a time: first the ID, then the storage
 /* test hook, only with ?dev */
 if (DEV) window.__sup = { NET, addXp, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, clean, mission, sharePic, C, settle, collect, setJob, bestTeam, tillKaudi, checkPages, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, nestEgg, newNest, syncNest, warmNest, startNext, loadEgg, finishGame, rollChest, pickW, afterChange, setTab, shot, commit: r => commitEgg(r, CHARS.find(k => k.r === r)), clock: { info: () => lockInfo(), now: nowMs, setOpened: setOpenedToday, advance: advanceClock, reset: resetAll }, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, inv: () => INV, found: () => FOUND, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
