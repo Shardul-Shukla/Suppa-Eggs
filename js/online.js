@@ -8,7 +8,7 @@ const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'
 SUP.makeOnline = g => {
   const { STORE, openDlg, onDlg, dlg, AU, toast } = g, q = s => dlg.querySelector(s);
   let me = null, up = null, lastPush = 0, wake = null, lastLook = 0, paying = false, sent = -1, sentBig = '', bad = false;            // me: { id, secret, name, wins, asks: friend requests waiting, free: the name was taken, a new one costs nothing }, up: does the server answer
-  try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, pass: v.pass }; } catch (_) {}
+  try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, pass: v.pass, boss: !!v.boss }; } catch (_) {}
   const keep = () => g.lsSet(KEY, JSON.stringify(me));
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
@@ -32,7 +32,7 @@ SUP.makeOnline = g => {
       while (!now && me && me.id === id && sent !== STORE.rev) { const left = (bad || big(g.docNow()) !== sentBig ? lastPush + GAP : Math.max(lastPush, lastLook) + LAZY) - Date.now(); if (left <= 0) break; await Promise.race([wait(Math.min(left, 1500)), woken]); }
       wake = null; if (me && me.id === id) await push();
     },
-    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass }); keep(); g.changed(); if (!paying) { sent = r.save ? r.save.rev : -1; sentBig = r.save ? big(r.save) : ''; fn(snapOf(r.save)); } }
+    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass, boss: !!r.boss }); keep(); g.changed(); if (!paying) { sent = r.save ? r.save.rev : -1; sentBig = r.save ? big(r.save) : ''; fn(snapOf(r.save)); } gotBox(r.gifts); }
   };
   function told(mark) {                                  // another phone with this ID: S, it just logged in and wants the newest save. T, a newer save is there
     if (!me || paying) return; if (mark === 'S') push(true).catch(() => {}); else ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
@@ -43,6 +43,22 @@ SUP.makeOnline = g => {
     if (document.hidden) { if (wake) wake(); return; }
     if (me && STORE.booted && Date.now() - lastLook > 120000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   });
+
+  /* ---------- presents from Ary and Takku, sent from the admin panel ---------- */
+  let box = null, boxT = 0;
+  function gotBox(list) { if (Array.isArray(list) && list.length && me) { box = { id: me.id, list: list.filter(p => p && typeof p.id === 'string') }; openBox(); } }
+  function openBox() {                                   // waits for a quiet moment: no egg half open, no window in the way
+    clearTimeout(boxT); if (!box) return; if (!me || me.id !== box.id) { box = null; return; } if (!g.mayGive()) { boxT = setTimeout(openBox, 2500); return; }
+    const all = box.list, list = all.filter(p => !g.has(p.id)); box = null; if (!list.length) { thanks(all); return; }
+    g.give(list); thanks(all); AU.reveal(3);
+    openDlg('A present for you', '<div class="win"><div class="wobble on-egg">' + g.egg + '</div><h3>' + (list.length > 1 ? list.length + ' presents' : 'A present') + ' for you!</h3>' + list.map(p => {
+      const eggs = g.rars.filter(r => p.eggs && p.eggs[r.id] > 0).map(r => '<span class="gf-it"><i>' + g.eggSvg(r.id) + '</i>' + (p.eggs[r.id] | 0) + ' ' + r.name + (p.eggs[r.id] > 1 ? ' eggs' : ' egg') + '</span>');
+      return '<div class="gf">' + (p.kaudi > 0 ? ['<span class="gf-it">' + (p.kaudi | 0).toLocaleString('en') + ' Kaudi</span>'] : []).concat(p.gems > 0 ? '<span class="gf-it">' + (p.gems | 0) + (p.gems > 1 ? ' Gems' : ' Gem') + '</span>' : [], eggs).join('') + '<p>' + (p.note ? esc(p.note) + '<br>' : '') + '<small>From ' + esc(p.by || 'Takku & Ary') + '</small></p></div>'; }).join('')
+      + (list.some(p => p.eggs && Object.keys(p.eggs).length) ? '<p>Your eggs are waiting in your bag.</p>' : '') + '<button class="btn primary" type="button" id="dClose">Thank you!</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
+  }
+  async function thanks(list) {                          // only when the save with the presents is really on the server may they leave the box. If this fails they come again, and are recognised
+    const ids = list.map(p => p.id); try { await push(); if (ids.every(g.has)) await call('got', { ids: ids.slice(0, 60) }); } catch (_) {}
+  }
 
   /* ---------- making an ID, and bringing one back ---------- */
   function fail(e) {
@@ -84,7 +100,7 @@ SUP.makeOnline = g => {
       try {
         if (me && STORE.dirty) await push();
         const r = old ? Object.assign(await call('login', old), old) : await call('enter', { name, password }, 15000), save = r.save && g.clean(r.save); if (r.save && !save) throw { text: 'This save could not be read.' };
-        me = { id: r.id, secret: r.secret, name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass }; up = true; g.hold(false); connect(); if (save) g.takeSave(save); else g.saveProgress(); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!'); if (!me.pass) askPass(() => dlg.close());
+        me = { id: r.id, secret: r.secret, name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass, boss: !!r.boss }; up = true; g.hold(false); connect(); if (save) g.takeSave(save); else g.saveProgress(); gotBox(r.gifts); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!'); if (!me.pass) askPass(() => dlg.close());
       } catch (x) { me = was; busy(b, false); fail(x); AU.bad(); }
     });
   }

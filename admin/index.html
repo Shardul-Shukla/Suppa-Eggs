@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#4A261A">
+<title>SupEggs admin</title>
+<link rel="icon" href="/icons/icon-192.png">
+<link rel="stylesheet" href="/css/style.css">
+<style>
+  .ad { max-width: 720px; margin: 0 auto; display: grid; gap: 14px; }
+  .ad-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; color: #FFF3DF; } .ad-top .btn { color: #FFF3DF; border-color: #E9CDB2; } .ad h1 { font: 400 1.5rem/1.1 var(--font-display); min-width: 0; }
+  .ad-tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; } .ad-tabs button { min-height: 46px; border: 3px solid var(--line); border-radius: 14px; background: #F3DDC0; color: #3A1C12; font: 800 1rem var(--font-body); padding: 0 4px; cursor: pointer; } .ad-tabs button[aria-current] { background: var(--sun); }
+  .card { background: var(--surface); border: 3px solid var(--line); border-radius: 22px; padding: 16px; display: grid; gap: 12px; box-shadow: 0 6px 0 var(--shadow); min-width: 0; }
+  .card h2 { font-size: 1.3rem; overflow-wrap: anywhere; } .card h3 { font-size: 1.05rem; } .card p { overflow-wrap: anywhere; margin: 0; } .sm { color: var(--muted); font-size: .92rem; font-weight: 600; }
+  .nums { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; } .nums div { background: #fff; border: 2px solid var(--edge); border-radius: 14px; padding: 8px 12px; } .nums b { display: block; font: 400 1.6rem/1.1 var(--font-display); font-variant-numeric: tabular-nums; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; } th { font-size: .85rem; color: var(--muted); } th, td { text-align: right; padding: 5px 4px; border-bottom: 1px solid #E7CFAF; } th:first-child, td:first-child { text-align: left; }
+  label { display: grid; gap: 4px; font-weight: 800; min-width: 0; }
+  input { width: 100%; min-width: 0; min-height: 44px; padding: 8px 12px; border: 2px solid var(--line); border-radius: 12px; background: #fff; color: #3A1C12; font: 700 1rem var(--font-body); }
+  .row { display: flex; flex-wrap: wrap; gap: 10px; align-items: end; } .row > label { flex: 1 1 130px; } .eggs { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 8px; margin-top: 8px; } .stack { display: grid; gap: 12px; } summary { font-weight: 800; cursor: pointer; padding: 6px 0; }
+  .list { list-style: none; margin: 0; padding: 0; display: grid; } .list li { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 8px 0; border-bottom: 1px solid #E7CFAF; min-width: 0; } .list li:last-child { border: 0; } .list li > span { min-width: 0; overflow-wrap: anywhere; } .list .btn { flex: none; }
+  .tag { display: inline-block; border: 2px solid var(--line); border-radius: 999px; padding: 0 9px; font-size: .82rem; font-weight: 800; background: #fff; } .tag.on { background: #CFF0C0; } .tag.bad { background: #FFD5CF; } .btn.danger { background: #FFD5CF; }
+  .pw { display: flex; gap: 8px; align-items: center; } .pw .btn { flex: none; } .btn { text-decoration: none; }
+  .say { min-height: 1.4em; font-weight: 800; color: #B3261C; }
+  dialog.ask { border: 3px solid var(--line); border-radius: 22px; background: var(--surface); color: var(--ink); padding: 20px; max-width: min(420px, calc(100vw - 32px)); } dialog.ask::backdrop { background: rgba(31, 13, 7, .7); } .ask > div { display: grid; gap: 14px; } .ask p { overflow-wrap: anywhere; } .ask .row > .btn { flex: 1; }
+</style>
+</head>
+<body>
+<div class="ad" id="app"></div>
+<dialog class="ask" id="ask" aria-labelledby="askT"></dialog>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<script src="/js/config.js"></script>
+<script src="/js/characters.js"></script>
+<script>
+/* The admin panel for Ary and Takku. It only draws: with every single request the server checks the login and the code again.
+   Player names, notes and saves come from strangers, so everything goes onto the page as text, never as HTML. */
+(() => { 'use strict';
+if (window.top !== window.self) { document.body.textContent = ''; return; }          // never inside another website
+const KEY = 'supeggs.admin', ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'special'], app = document.getElementById('app'), askBox = document.getElementById('ask'), NAMES = Object.fromEntries(SUP.chars.map(c => [c.id, c.name]));
+try { localStorage.removeItem(KEY); } catch (_) {}          // the first panel could keep the code on the phone, this one never does
+let who = null; try { const v = JSON.parse(localStorage.getItem('supeggs.id')); if (v && v.id && v.secret) who = { id: v.id, secret: v.secret }; } catch (_) {}
+let code = '', me = '', tab = 'home', turn = 0; try { code = sessionStorage.getItem(KEY) || ''; } catch (_) {}          // the code is forgotten when this tab or the app is closed
+function h(tag, props, ...kids) { const e = document.createElement(tag); Object.entries(props || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); }); kids.flat().forEach(c => { if (c != null && c !== false) e.append(c); }); return e; }
+const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => ABC[v & 31]).join(''), num = v => Number(v || 0).toLocaleString('en-IN');
+const when = t => (t ? new Date(t * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never'), cap = s => s[0].toUpperCase() + s.slice(1);
+let tT = 0; function toast(s) { const t = document.getElementById('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('on'), 3200); }
+async function call(what, data) {
+  const stop = new AbortController(), t = setTimeout(() => stop.abort(), 15000); let b;
+  try { b = await (await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({}, data, who, { op: 'admin', do: what, code })), signal: stop.signal })).json(); } catch (_) { throw { code: 'net', text: 'No connection. If you were sending something, check first if it arrived.' }; } finally { clearTimeout(t); }
+  if (!b.ok) throw b; me = b.me; return b;
+}
+const OUT = ['admin', 'code', 'nocode', 'auth', 'slow'], trouble = x => { if (OUT.includes(x.code)) { forget(); door(x.text); } else toast(x.text || 'Something went wrong.'); };
+const run = (b, fn) => async e => { if (e) e.preventDefault(); if (b.disabled) return; b.disabled = true; try { await fn(); } catch (x) { trouble(x); } finally { b.disabled = false; } };
+const btn = (text, fn, cls) => { const b = h('button', { type: 'button', class: 'btn ' + (cls || '') }, text); b.addEventListener('click', run(b, fn)); return b; };
+function sure(title, text, yes, danger) {              // big things are asked twice
+  return new Promise(ok => { let v = false; const no = h('button', { type: 'button', class: 'btn', onclick: () => askBox.close() }, 'Cancel'); askBox.replaceChildren(h('div', {}, h('h2', { id: 'askT' }, title), h('p', {}, text), h('div', { class: 'row' }, no, h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), onclick: () => { v = true; askBox.close(); } }, yes)))); askBox.onclose = () => ok(v); askBox.showModal(); no.focus(); });
+}
+function forget() { code = ''; turn++; if (askBox.open) askBox.close(); try { sessionStorage.removeItem(KEY); } catch (_) {} }
+const toGame = () => h('a', { class: 'btn', href: '/' }, 'To the game');
+
+/* ---------- the door ---------- */
+function door(msg) {
+  if (!who) { app.replaceChildren(h('section', { class: 'card' }, h('h2', {}, 'Log in to the game first'), h('p', {}, 'This page opens only for Ary and Takku. Log in with your ID name in the game, then come back from your player page.'), h('div', { class: 'row' }, toGame()))); return; }
+  const i = h('input', { type: 'password', maxlength: 200, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', id: 'code' }), go = h('button', { class: 'btn primary', type: 'submit' }, 'Open'), say = h('p', { class: 'say', role: 'status' }, msg || ''), see = h('button', { class: 'btn quiet', type: 'button', onclick: () => { const on = i.type === 'password'; i.type = on ? 'text' : 'password'; see.textContent = on ? 'Hide' : 'Show'; } }, 'Show');
+  const f = h('form', { class: 'card' }, h('h2', {}, 'Admin panel'), h('p', {}, 'Only for Ary and Takku.'), h('label', { for: 'code' }, 'Admin code', h('span', { class: 'pw' }, i, see)), say, h('div', { class: 'row' }, go, toGame()));
+  f.addEventListener('submit', async e => {
+    e.preventDefault(); if (go.disabled) return; if (!i.value.trim()) { say.textContent = 'Type the admin code first.'; return; } go.disabled = true; say.textContent = ''; code = i.value.trim();
+    try { const d = await call('home', { hello: true }); try { sessionStorage.setItem(KEY, code); } catch (_) {} tab = 'home'; home(d); } catch (x) { code = ''; go.disabled = false; say.textContent = x.text || 'Something went wrong.'; i.select(); }
+  });
+  app.replaceChildren(f); i.focus();
+}
+
+/* ---------- the frame ---------- */
+const TABS = { home: ['Home', () => call('home'), d => home(d)], players: ['Players', () => call('players', { q: '' }), d => players(d, '')], gifts: ['Gifts', () => call('home'), d => gifts(d)], log: ['History', () => call('log'), d => log(d)] };
+async function go(t, get, draw) { const n = ++turn, d = await get(); if (n === turn) { tab = t; draw(d); } }          // an answer that comes late never pulls back from what was tapped after it
+const show = t => go(t, TABS[t][1], TABS[t][2]);
+function frame(...cards) {
+  app.replaceChildren(h('header', { class: 'ad-top' }, h('h1', {}, 'Hello, ' + me + '!'), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn quiet', onclick: () => { forget(); location.href = '/'; } }, 'Leave'))),
+    h('nav', { class: 'ad-tabs', 'aria-label': 'Admin' }, Object.entries(TABS).map(([k, v]) => { const b = h('button', { type: 'button', 'aria-current': k === tab ? 'page' : null }, v[0]); b.addEventListener('click', run(b, () => show(k))); return b; })), ...cards); scrollTo(0, 0);
+}
+const box = ns => h('div', { class: 'nums' }, ns.map(([n, s]) => h('div', {}, h('b', {}, String(n)), s)));
+const row = p => h('li', {}, h('span', {}, h('b', {}, p.name), ' ', p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.on ? h('span', { class: 'tag on' }, 'plays now') : null, h('br'), h('span', { class: 'sm' }, 'Level ' + p.lv + ', ' + (p.on ? 'joined ' + when(p.at) : 'last played ' + when(p.seen)))), btn('Open', () => open(p.id), 'quiet'));
+
+/* ---------- Home ---------- */
+function home(d) {
+  const t = d.days[0]; frame(
+    h('section', { class: 'card' }, h('h2', {}, 'Today'), box([[num(d.players), 'players'], [num(d.online), 'playing now'], [num(t.played), 'played today'], [num(t.new), 'new today'], [num(t.duels), 'online duels today']])),
+    h('section', { class: 'card' }, h('h2', {}, 'The last 7 days'), h('table', {}, h('thead', {}, h('tr', {}, ['Day', 'New', 'Played', 'Duels'].map(s => h('th', { scope: 'col' }, s)))), h('tbody', {}, d.days.map(v => h('tr', {}, h('td', {}, new Date(v.day + 'T12:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })), h('td', {}, num(v.new)), h('td', {}, num(v.played)), h('td', {}, num(v.duels)))))), h('p', { class: 'sm' }, 'Only players with an ID count. Played and Duels are counted since the panel went in. Days change at midnight in India.')),
+    h('section', { class: 'card' }, h('h2', {}, 'Is everything running?'), h('ul', { class: 'list' }, h('li', {}, 'Server and database', h('span', { class: 'tag ' + (d.ms < 1500 ? 'on' : 'bad') }, d.ms < 1500 ? 'fine' : 'slow, ' + num(d.ms) + ' ms')), h('li', {}, 'Phone notifications', h('span', { class: 'tag ' + (d.bell ? 'on' : 'bad') }, d.bell ? 'fine' : 'off')))),
+    h('section', { class: 'card' }, h('h2', {}, 'Newest players'), d.newest.length ? h('ul', { class: 'list' }, d.newest.map(row)) : h('p', { class: 'sm' }, 'Nobody has made an ID yet.')));
+}
+
+/* ---------- Players ---------- */
+function players(d, q) {
+  const i = h('input', { type: 'search', maxlength: 14, value: q, autocomplete: 'off', spellcheck: 'false', placeholder: 'Part of a name' }), b = h('button', { class: 'btn primary', type: 'submit' }, 'Find'), f = h('form', { class: 'row' }, h('label', {}, 'ID name', i), b); f.addEventListener('submit', run(b, async () => { const v = i.value.trim(); await go('players', () => call('players', { q: v }), d => players(d, v)); }));
+  frame(h('section', { class: 'card' }, h('h2', {}, 'Players'), f, h('p', { class: 'sm' }, q ? (d.found === 1 ? '1 player found' : num(d.found) + ' players found') : num(d.found) + ' in all, the last to play first.' + (d.found > d.list.length ? ' Showing ' + d.list.length + '.' : '')), d.list.length ? h('ul', { class: 'list' }, d.list.map(row)) : null));
+}
+const open = pid => go('players', () => call('player', { pid }), player);
+function player(p) {
+  const got = Object.entries(p.found), again = () => open(p.id);
+  frame(h('section', { class: 'card' }, h('h2', {}, p.name), h('p', {}, p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.on ? h('span', { class: 'tag on' }, 'plays now') : h('span', { class: 'sm' }, 'Last played ' + when(p.seen))), box([[p.lv, 'level'], [got.length + ' / ' + SUP.chars.length, 'characters'], [num(p.kaudi), 'Kaudi'], [num(p.gems), 'Gems'], [num(p.wins), 'online wins'], [num(p.friends), 'friends']]),
+      h('p', { class: 'sm' }, 'ID made ' + when(p.at) + '. ' + (p.pass ? 'Has a password.' : 'Has no password yet.') + ' Notifications are ' + (p.bell ? 'on.' : 'off.') + ' The numbers are from the last online save.'), h('p', {}, h('b', {}, 'Eggs in the bag: '), what({ eggs: p.eggs }) || 'none'), h('details', {}, h('summary', {}, 'Characters'), h('p', {}, got.length ? got.map(([i, n]) => (NAMES[i] || i) + (n > 1 ? ' ×' + n : '')).join(', ') : 'None yet.'))),
+    h('section', { class: 'card' }, h('h2', {}, 'Send a gift'), giftForm(p.id, p.name, again)), p.gifts.length ? h('section', { class: 'card' }, h('h2', {}, 'Not opened yet'), h('ul', { class: 'list' }, p.gifts.map(g => giftRow(g, p.id, again)))) : null,
+    h('div', {}, btn('Back to all players', () => show('players'))));
+}
+
+/* ---------- Gifts ---------- */
+const what = g => [g.kaudi > 0 && num(g.kaudi) + ' Kaudi', g.gems > 0 && num(g.gems) + (g.gems > 1 ? ' Gems' : ' Gem'), ...RAR.filter(r => (g.eggs || {})[r] > 0).map(r => g.eggs[r] + ' ' + cap(r) + (g.eggs[r] > 1 ? ' eggs' : ' egg'))].filter(Boolean).join(', ');
+function giftForm(pid, name, done) {                   // pid 'all': everybody
+  const all = pid === 'all', gid = rand(8), f = (k, label, max) => { const i = h('input', { type: 'number', inputmode: 'numeric', min: 0, max, step: 1, placeholder: '0' }); return [k, i, h('label', {}, label, i)]; }, main = [f('kaudi', 'Kaudi, up to 1,00,000', 100000), f('gems', 'Gems, up to 500', 500)], eggs = RAR.map(r => f(r, cap(r), 10)), note = h('input', { maxlength: 120, placeholder: 'Thank you for playing!' }), go = h('button', { class: 'btn primary', type: 'submit' }, all ? 'Send to everyone' : 'Send gift'), val = a => Object.fromEntries(a.map(([k, i]) => [k, Math.floor(+i.value) || 0]).filter(v => v[1] > 0));
+  const form = h('form', { class: 'stack' }, h('div', { class: 'row' }, main.map(m => m[2])), h('details', {}, h('summary', {}, 'Eggs, up to 10 of each'), h('div', { class: 'eggs' }, eggs.map(m => m[2]))), h('label', {}, 'Note, if you like', note), h('div', {}, go));
+  form.addEventListener('submit', run(go, async () => {
+    const v = val(main), e = val(eggs), w = what(Object.assign({ eggs: e }, v)); if (!w) { toast('Put something in the gift first.'); return; }
+    if (!(await sure(all ? 'Send to everyone?' : 'Send this gift?', w + (all ? ' for every player who has an ID now.' : ' for ' + name + '.') + ' Once it is opened you cannot take it back.', 'Send'))) return;
+    await call('gift', Object.assign({ pid, gid, eggs: e, note: note.value, sure: true }, v)); await done(); toast(all ? 'Sent! Players get it when they next open the game.' : 'Sent!');          // gid stays the same until it worked, so trying again never sends two
+  })); return form;
+}
+const giftRow = (g, pid, done) => h('li', {}, h('span', {}, h('b', {}, what(g)), g.note ? ' “' + g.note + '”' : '', h('br'), h('span', { class: 'sm' }, 'from ' + g.by + ', open until ' + when(g.until))), btn('Take back', async () => { if (!(await sure('Take it back?', 'Whoever has opened it already keeps it.', 'Take back', true))) return; const r = await call('takeback', { pid, gid: g.id }); await done(); toast(r.gone === false ? 'Too late, it was opened already.' : 'Taken back.'); }, 'quiet'));
+function gifts(d) {
+  const again = () => show('gifts'); frame(h('section', { class: 'card' }, h('h2', {}, 'Gift to everyone'), h('p', { class: 'sm' }, 'For everybody who has an ID now. They have 14 days to open the game and get it. For one player, open them under Players.'), giftForm('all', '', again)),
+    h('section', { class: 'card' }, h('h2', {}, 'Open gifts to everyone'), d.gifts.length ? h('ul', { class: 'list' }, d.gifts.map(g => giftRow(g, 'all', again))) : h('p', { class: 'sm' }, 'None right now.')));
+}
+
+/* ---------- History ---------- */
+function log(d) { frame(h('section', { class: 'card' }, h('h2', {}, 'History'), h('p', { class: 'sm' }, 'Everything done here, the newest first.'), d.log.length ? h('ul', { class: 'list' }, d.log.map(l => h('li', {}, h('span', {}, h('b', {}, l.who), ' ' + l.what + (l.name ? ', for ' + l.name : ''), h('br'), h('span', { class: 'sm' }, when(l.t)))))) : h('p', { class: 'sm' }, 'Nothing yet.'))); }
+
+if (who && code) { app.replaceChildren(h('p', { style: 'color:#FFF3DF' }, 'Opening…')); show('home').catch(x => { forget(); door(x.text); }); } else door();
+})();
+</script>
+</body>
+</html>
