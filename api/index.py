@@ -5,9 +5,11 @@ No emails or real names: a player logs in with a name nobody else has and a pass
 Inside, a player is a User ID that never changes. Players never see it. A logged in game holds a secret code of its own, and of that also only a hash is kept.
 What is stored, always under the User ID: u: the player, s: the save, w: wins, a: last seen and level, f: friends, i: friend requests received, o: friend requests sent, b: the password, h: the codes of the other logged in devices,
 t: is playing right now (goes away by itself), v: news for the player, m<id> unread messages and d<id> an invitation to duel. x:<id>:<id> is the chat of two friends.
+p: the devices that get notifications, j: there are some, l: what the last notification was about, n: a mark that changes with every news.
 And n:<name> says which User ID has that name.
 """
-import hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.request
+import base64, hashlib, hmac, json, math, os, random, re, secrets, time, unicodedata, urllib.error, urllib.request
+from concurrent.futures import ThreadPoolExecutor
 from http.server import BaseHTTPRequestHandler
 
 ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ'          # no 0, 1, I or O, they look alike
@@ -224,7 +226,7 @@ def op_rename(b, ip):
 def op_delete(b, ip):
     u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
     db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
 
@@ -264,11 +266,128 @@ def op_enter(b, ip):
 
 def op_password(b, ip):
     """A new password. This device stays logged in, all the others have to log in again."""
-    u, = signed(b); p = u['id']; limit('newpass', p, 10, 3600); v = scramble(clean_pass(b.get('password'), u['name']))
+    u, D = signed(b, ('HGETALL', 'p:')); p = u['id']; away = [f for f in pairs(D) if f != digest(b['secret'])[:12]]; limit('newpass', p, 10, 3600); v = scramble(clean_pass(b.get('password'), u['name']))
     if not db(['SET', 'k:' + p, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)
-    try: u = load(db(['GET', 'u:' + p])[0]); u['hash'] = digest(b['secret']); db(['SET', 'u:' + p, dump(u)], ['SET', 'b:' + p, v], ['DEL', 'h:' + p], poke(p))
+    try: u = load(db(['GET', 'u:' + p])[0]); u['hash'] = digest(b['secret']); db(['SET', 'u:' + p, dump(u)], ['SET', 'b:' + p, v], ['DEL', 'h:' + p], poke(p), *([['HDEL', 'p:' + p, *away]] if away else []))
     finally: db(['DEL', 'k:' + p])
     return {'pass': True}
+
+
+# ---------- notifications ----------
+# A push is an empty knock on the door of a phone. The game on the phone then asks op_bell what it is about, so the push services never see a name or a message.
+# Every push is signed with VAPID_PRIVATE_KEY from the settings on Vercel (ES256, RFC 8292). Without that key there are no notifications and everything else works.
+EC_P, EC_N = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1, 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
+EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
+PUSH_TO = re.compile(r'https://(?:fcm\.googleapis\.com|jmt17\.google\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)/[!-~]{1,900}')          # the only places this server ever knocks at
+SITE, DEVICES, KNOCKS = 'https://supeggs.vercel.app', 5, 20          # devices per player, and most notifications an hour while the game is closed
+KINDS = {'say': (1800, 86400), 'ask': (86400, 86400), 'duel': (60, INVITE)}          # seconds between two about the same friend, and how long the push service keeps trying
+_signed = {}
+
+
+def b64(v): return base64.urlsafe_b64encode(v).rstrip(b'=').decode()
+
+
+def ec_add(a, b):
+    if not a or not b: return a or b
+    if a[0] == b[0] and (a[1] + b[1]) % EC_P == 0: return None
+    m = (3 * a[0] * a[0] - 3) * pow(2 * a[1], -1, EC_P) if a == b else (b[1] - a[1]) * pow(b[0] - a[0], -1, EC_P); x = (m * m - a[0] - b[0]) % EC_P; return x, (m * (a[0] - x) - a[1]) % EC_P
+
+
+def ec_mul(k, a):
+    out = None
+    while k:
+        if k & 1: out = ec_add(out, a)
+        a = ec_add(a, a); k >>= 1
+    return out
+
+
+def ec_sign(d, msg):
+    """ES256. The one-time number is worked out from the key and the message (RFC 6979), so it can never repeat by bad luck."""
+    h = hashlib.sha256(msg).digest(); z = int.from_bytes(h, 'big'); seed = d.to_bytes(32, 'big') + (z % EC_N).to_bytes(32, 'big'); v, k = b'\1' * 32, b'\0' * 32; mac = lambda k, m: hmac.new(k, m, 'sha256').digest()
+    for i in (b'\0', b'\1'): k = mac(k, v + i + seed); v = mac(k, v)
+    while True:
+        v = mac(k, v); n = int.from_bytes(v, 'big')
+        if 0 < n < EC_N:
+            r = ec_mul(n, EC_G)[0] % EC_N; s = pow(n, -1, EC_N) * (z + r * d) % EC_N
+            if r and s: return r.to_bytes(32, 'big') + s.to_bytes(32, 'big')
+        k = mac(k, v + b'\0'); v = mac(k, v)
+
+
+def push_key():
+    """(private number, public key as text), or None when the key is missing or damaged."""
+    raw = (os.environ.get('VAPID_PRIVATE_KEY') or '').strip()
+    if raw not in _signed:
+        try: d = int.from_bytes(base64.urlsafe_b64decode(raw + '=' * (-len(raw) % 4)), 'big') if len(raw) == 43 else 0
+        except ValueError: d = 0
+        pub = ec_mul(d, EC_G) if 0 < d < EC_N else None; _signed[raw] = (d, b64(b'\4' + pub[0].to_bytes(32, 'big') + pub[1].to_bytes(32, 'big'))) if pub else None
+        if raw and not pub: print('VAPID_PRIVATE_KEY is there but cannot be used')
+    return _signed[raw]
+
+
+def push_pass(place):
+    """Shows the push service who is knocking. Good for 12 hours, and used again for 6."""
+    d, pub = push_key(); at, v = _signed.get((pub, place), (0, ''))
+    if now() - at > 21600:
+        t = '.'.join(b64(dump(x).encode()) for x in ({'typ': 'JWT', 'alg': 'ES256'}, {'aud': place, 'exp': int(now()) + 43200, 'sub': SITE})); v = 'vapid t=%s.%s, k=%s' % (t, b64(ec_sign(d, t.encode())), pub); _signed[(pub, place)] = (now(), v)
+    return v
+
+
+class Stay(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a): return None          # never follow to somewhere else
+
+
+def knock(end, secs):
+    """Sends one push. Gives back the number the push service answers with."""
+    req = urllib.request.Request(end, b'', {'Authorization': push_pass('/'.join(end.split('/')[:3])), 'TTL': str(secs), 'Urgency': 'high'}, method='POST')
+    try:
+        with urllib.request.build_opener(Stay).open(req, timeout=4) as r: return r.status
+    except urllib.error.HTTPError as e: return e.code
+    except OSError: return 0
+
+
+def ring(p, me, name, kind, first=False):
+    """Tells player p about me. An open game only gets a wink, a closed one a notification, but not too many. first: nothing else from me is waiting unread. Says if it reached a device."""
+    try:
+        if not push_key(): return False
+        on, some = db(['MGET', 't:' + p, 'j:' + p])[0]
+        if not some: return False
+        gap, secs = KINDS[kind]
+        if not on:
+            h = 'r:ring:%s:%d' % (p, now() // 3600); fresh, n, _ = db(['SET', 'r:ring:%s:%s:%s' % (p, me, kind), 1, *([] if first else ['NX']), 'EX', gap], ['INCR', h], ['EXPIRE', h, 3600])
+            if not fresh or n > KNOCKS: return False
+        D = {f: load(v) for f, v in pairs(db(['SET', 'l:' + p, dump({'kind': kind, 'name': name, 'from': me}), 'EX', 86400], ['HGETALL', 'p:' + p])[1]).items()}
+        go = [(f, d['e']) for f, d in D.items() if not (on and '.push.apple.com/' in d['e'])]          # an iPhone wants every push to be shown, so an open game there is left alone
+        if not go: return False
+        with ThreadPoolExecutor(len(go)) as pool: got = list(pool.map(lambda x: knock(x[1], secs), go))
+        dead = [f for (f, _), s in zip(go, got) if s in (404, 410)]
+        if dead: db(['HDEL', 'p:' + p, *dead], *([['DEL', 'j:' + p]] if len(dead) == len(D) else []))
+        odd = [s for s in got if not 200 <= s < 300 and s not in (404, 410)]
+        if odd: print('push refused', odd)
+        return len(dead) + len(odd) < len(go)
+    except Exception as e: print('push', type(e).__name__); return False          # a message counts as sent, with or without a notification
+
+
+def op_tunekey(b, ip): return {'key': (push_key() or (0, ''))[1]}
+
+
+def op_tune(b, ip):
+    """Turns notifications on or off for this device. end: its address at the push service. k: its pass for op_bell."""
+    u, D = signed(b, ('HGETALL', 'p:')); me, D, f, k, end = u['id'], pairs(D), digest(b['secret'])[:12], b.get('k'), b.get('end')
+    if b.get('off'): db(['HDEL', 'p:' + me, f], *([['DEL', 'j:' + me]] if not set(D) - {f} else [])); return {}
+    limit('tune', me, 30, 3600)
+    if not push_key(): raise Oops('off', 'Notifications are not switched on yet.', 503)
+    if not isinstance(end, str) or not PUSH_TO.fullmatch(end) or not isinstance(k, str) or not re.fullmatch('[0-9a-f]{32}', k): raise Oops('tune', 'This browser cannot get notifications.')
+    D = {x: load(v) for x, v in D.items() if x != f}; old = [x for x, d in D.items() if d['e'] == end]; left = sorted(set(D) - set(old), key=lambda x: D[x]['t']); old += left[:max(0, len(left) - DEVICES + 1)]
+    db(*([['HDEL', 'p:' + me, *old]] if old else []), ['HSET', 'p:' + me, f, dump({'e': end, 'k': digest(k), 't': int(now())})], ['SET', 'j:' + me, 1]); return {'f': f}
+
+
+def op_bell(b, ip):
+    """A phone was knocked at and asks why. Never says what is in a message."""
+    p, f, k = b.get('id'), b.get('f'), b.get('k')
+    if not is_id(p) or not isinstance(f, str) or not re.fullmatch('[0-9a-f]{12}', f) or not isinstance(k, str): raise Oops('auth', 'This device gets no notifications.', 401)
+    d, last = db(['HGET', 'p:' + p, f], ['GET', 'l:' + p]); d = load(d)
+    if not d or not hmac.compare_digest(d['k'], digest(k)): raise Oops('auth', 'This device gets no notifications.', 401)
+    return load(last) or {}
 
 
 # ---------- friends ----------
@@ -276,9 +395,9 @@ def op_friends(b, ip):
     """Friends, the players who ask to be one, and the ones still to answer."""
     u, F, I, O, V = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:'), ('HGETALL', 'v:')); V = pairs(V); me, ids = u['id'], sorted({*F, *I, *O}); L = {}
     if ids:
-        names, was, wins, on = db(*[['MGET', *[k + p for p in ids]] for k in ('u:', 'a:', 'w:', 't:')])
-        for p, n, a, w, o in zip(ids, names, was, wins, on):
-            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'new': int(V.get('m' + p, 0))}          # only friends see if somebody plays now, or when they last did
+        got = db(['MGET', *[k + p for k in ('u:', 'a:', 'w:', 't:', 'j:') for p in ids]])[0]; m = len(ids)
+        for p, n, a, w, o, j in zip(ids, *[got[i * m:i * m + m] for i in range(5)]):
+            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'bell': bool(j) and p in F and bool(push_key()), 'new': int(V.get('m' + p, 0))}          # only friends see if somebody plays now, or when they last did. bell: a notification can reach them
         lost = [p for p in ids if p not in L]
         if lost: db(*[['SREM', k + me, *lost] for k in ('f:', 'i:', 'o:')])
     pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (not x['new'], not x['on'], x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
@@ -314,7 +433,7 @@ def op_befriend(b, ip):
     if sent: raise Oops('friend', 'You already asked ' + name + '.')
     if no or waiting >= ASKS: raise Oops('friend', name + ' takes no friend requests right now.')
     if mine >= ASKS: raise Oops('friend', 'You have many open requests. Take one back first.')
-    db(['SADD', 'i:' + p, me], ['SADD', 'o:' + me, p], poke(p)); return dict(op_friends(b, ip), now=False, name=name)
+    db(['SADD', 'i:' + p, me], ['SADD', 'o:' + me, p], poke(p)); ring(p, me, u['name'], 'ask'); return dict(op_friends(b, ip), now=False, name=name)
 
 
 def op_accept(b, ip):
@@ -391,7 +510,7 @@ def op_say(b, ip):
     if p not in (F or []): raise Oops('friend', 'You are not friends any more.')
     text = clean_text(b.get('text')); key = key if isinstance(key, str) and re.fullmatch(r'\w{4,16}', key) else code(8); limit('say', me, 30, 60); k = chat_key(me, p)
     if not any(m[0] == me and m[3] == key for m in map(load, db(['LRANGE', k, 0, 9])[0] or [])):
-        db(['LPUSH', k, dump([me, int(now()), text, key])], ['LTRIM', k, 0, CHAT_MOST - 1], ['EXPIRE', k, CHAT_LIFE], ['HINCRBY', 'v:' + p, 'm' + me, 1], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p))
+        n = db(['LPUSH', k, dump([me, int(now()), text, key])], ['LTRIM', k, 0, CHAT_MOST - 1], ['EXPIRE', k, CHAT_LIFE], ['HINCRBY', 'v:' + p, 'm' + me, 1], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p))[3]; ring(p, me, u['name'], 'say', n == 1)
     return pulse(me, V, asks, F, p)
 
 
@@ -399,15 +518,17 @@ def op_invite(b, ip):
     """Asks a friend who is online to duel. It is a room only this friend can enter. When both ask each other, the duel starts."""
     u, save, V, F = signed(b, ('GET', 's:'), ('HGETALL', 'v:'), ('SMEMBERS', 'f:')); p = b.get('friend')
     if p not in (F or []): raise Oops('friend', 'You are not friends any more.')
-    limit('invite', u['id'], 20, 600); me = ticket(b, u, load(save)); raw, on, theirs = db(['GET', 'u:' + p], ['EXISTS', 't:' + p], ['GET', 's:' + p]); name = load(raw)['name']; got = load(pairs(V).get('d' + p))
+    limit('invite', u['id'], 20, 600); me = ticket(b, u, load(save)); raw, on, theirs, bell = db(['MGET', 'u:' + p, 't:' + p, 's:' + p, 'j:' + p])[0]; name = load(raw)['name']; got = load(pairs(V).get('d' + p))
     if got and now() - got['t'] <= INVITE:
         host = load(db(['GETDEL', 'c:' + got['room']])[0]); db(['HDEL', 'v:' + u['id'], 'd' + p])
         if host:
             db(['DEL', 'm:' + u['id']]); d = start_duel(me, host)
             if d: return {'duel': d}
-    if not on: raise Oops('away', name + ' is not online any more.')
+    if not on and not (bell and push_key()): raise Oops('away', name + ' is not online any more.')
     if sum(i in CARDS for i in (load(theirs) or {}).get('found') or {}) < 3: raise Oops('team', name + ' needs 3 characters before you can duel.')
-    c = make_room(dict(me, to=p)); db(['HSET', 'v:' + p, 'd' + u['id'], dump({'room': c, 'name': u['name'], 't': int(now())})], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p)); return {'room': c, 'duel': None}
+    c = make_room(dict(me, to=p)); db(['HSET', 'v:' + p, 'd' + u['id'], dump({'room': c, 'name': u['name'], 't': int(now())})], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p)); rang = ring(p, u['id'], u['name'], 'duel')
+    if not on and not rang: db(['DEL', 'c:' + c], ['HDEL', 'v:' + p, 'd' + u['id']]); raise Oops('away', name + ' cannot be reached right now. Try again in a minute.')
+    return {'room': c, 'duel': None, 'on': bool(on)}
 
 
 def op_decline(b, ip):
