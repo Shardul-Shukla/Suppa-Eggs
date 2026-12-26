@@ -2,12 +2,12 @@
    The server is api/index.py. Without it, or without internet, the game plays on alone and nothing here gets in the way.
    g: everything this needs from game.js, see the call of SUP.makeOnline there. */
 (() => { 'use strict';
-const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000;
+const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000, LAZY = 180000, KEEP = 'supeggs.keep';
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), wait = ms => new Promise(r => setTimeout(r, ms));
 
 SUP.makeOnline = g => {
   const { STORE, openDlg, onDlg, dlg, AU, toast } = g, q = s => dlg.querySelector(s);
-  let me = null, up = null, lastPush = 0, wake = null, lastLook = 0, paying = false;            // me: { id, secret, name, wins, asks: friend requests waiting, free: the name was taken, a new one costs nothing }, up: does the server answer
+  let me = null, up = null, lastPush = 0, wake = null, lastLook = 0, paying = false, sent = -1, sentBig = '', bad = false;            // me: { id, secret, name, wins, asks: friend requests waiting, free: the name was taken, a new one costs nothing }, up: does the server answer
   try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, pass: v.pass }; } catch (_) {}
   const keep = () => g.lsSet(KEY, JSON.stringify(me));
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
@@ -18,22 +18,30 @@ SUP.makeOnline = g => {
   }
   const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
 
-  /* ---------- the save on the server. game.js writes through ref as if it were any other store ---------- */
-  async function push() {
-    lastPush = Date.now(); STORE.dirty = false; const id = me && me.id; if (!id) return;
-    try { const r = await call('save', { save: g.docNow() }); STORE.failed = false; if (!r.kept && me && me.id === id && !paying) g.handleRemote(snapOf(r.save)); }
-    catch (e) { if (e.code === 'auth') { gone(id); return; } STORE.dirty = true; throw e; }
+  /* ---------- the save on the server. The phone keeps everything at once. The server gets a copy soon after something important, and otherwise now and then, because every write costs the database something ---------- */
+  const big = d => JSON.stringify([Object.keys(d.found || {}).sort(), d.w && d.w.gems, d.inv, d.x && [d.x.own, d.x.lv]]);          // important: characters, Gems, eggs waiting to be opened, clothes, upgrades
+  async function push(hand) {                                // sent: the last rev the server is known to have, sentBig: the important things in it
+    lastPush = Date.now(); STORE.dirty = false; const id = me && me.id; if (!id) return; if (sent === STORE.rev) { STORE.failed = false; return; }
+    const doc = g.docNow(); try { const r = await call('save', hand ? { save: doc, hand } : { save: doc }); STORE.failed = bad = false; if (r.kept && me && me.id === id) { sent = doc.rev; sentBig = big(doc); } if (!r.kept && me && me.id === id && !paying) g.handleRemote(snapOf(r.save)); }
+    catch (e) { if (e.code === 'auth') { gone(id); return; } STORE.dirty = bad = true; throw e; }
   }
   const snapOf = save => ({ exists: !!save, data: () => save });
   const ref = {
-    async set() { const left = lastPush + GAP - Date.now(); if (left > 0 && !document.hidden) await Promise.race([wait(left), new Promise(r => { wake = r; })]); wake = null; await push(); },
-    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass }); keep(); g.changed(); if (!paying) fn(snapOf(r.save)); }
+    async set() {                                        // waits for more changes to send together. Closing the game ends the waiting
+      const id = me && me.id; let now = document.hidden; const woken = new Promise(r => { wake = () => { now = true; r(); }; });
+      while (!now && me && me.id === id && sent !== STORE.rev) { const left = (bad || big(g.docNow()) !== sentBig ? lastPush + GAP : Math.max(lastPush, lastLook) + LAZY) - Date.now(); if (left <= 0) break; await Promise.race([wait(Math.min(left, 1500)), woken]); }
+      wake = null; if (me && me.id === id) await push();
+    },
+    async look(fn) { lastLook = Date.now(); const r = await call('login'); up = true; Object.assign(me, { name: r.name, wins: r.wins, asks: r.asks | 0, free: !!r.free, pass: !!r.pass }); keep(); g.changed(); if (!paying) { sent = r.save ? r.save.rev : -1; sentBig = r.save ? big(r.save) : ''; fn(snapOf(r.save)); } }
   };
+  function told(mark) {                                  // another phone with this ID: S, it just logged in and wants the newest save. T, a newer save is there
+    if (!me || paying) return; if (mark === 'S') push(true).catch(() => {}); else ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
+  }
   function gone(id) { if (!me || me.id !== id) return; me = null; g.lsSet(KEY, ''); STORE.cloud = false; STORE.ref = null; STORE.uid = null; g.changed(); toast('This device is no longer logged in to your ID. Your game stays here.'); }      // the ID was deleted, or got a new password on another device
-  function connect() { STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
+  function connect() { sent = -1; sentBig = ''; STORE.uid = me.id; STORE.ref = ref; STORE.cloud = true; STORE.canWrite = true; STORE.synced = true; STORE.failed = false; keep(); g.changed(); }
   document.addEventListener('visibilitychange', () => {
     if (document.hidden) { if (wake) wake(); return; }
-    if (me && STORE.booted && Date.now() - lastLook > 30000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
+    if (me && STORE.booted && Date.now() - lastLook > 120000) ref.look(g.handleRemote).catch(e => { if (e.code === 'auth') gone(me && me.id); });
   });
 
   /* ---------- making an ID, and bringing one back ---------- */
@@ -115,6 +123,15 @@ SUP.makeOnline = g => {
     if (me || dlg.open || navigator.onLine === false || !isNew && g.lsGet(ASKED) === g.today()) return; if (!isNew && !(await ready(4000)) || dlg.open || me) return; askNew(isNew, null, true);
   }
 
+  /* ---------- may the game stay on this phone? ---------- */
+  async function askKeep() {                             // the browser may clear a save when space is low, unless the player asks it not to. "Not now" is respected for a week
+    const s = navigator.storage, said = g.lsGet(KEEP); if (!s || !s.persist || said === 'yes' || said && Date.now() - said < 7 * 864e5) return; if (!g.free() || !g.progress()) { setTimeout(askKeep, 4000); return; }          // waits for its turn
+    try { if (await s.persisted()) return; } catch (_) { return; } if (!g.free()) { setTimeout(askKeep, 4000); return; }
+    openDlg('Keep your game on this phone', '<div class="win"><div class="wobble on-egg">' + g.egg + '</div><h3>Keep your game on this phone?</h3><p>SupEggs saves your eggs, characters and coins in this phone\'s storage. Allow it to stay there, so the phone does not clear it when space is low.</p><p class="sub">It uses very little space. The game cannot see your photos or files.' + (me ? ' A copy goes online with your ID.' : '') + '</p><button class="btn primary" type="button" id="kpYes">Allow</button><button class="btn quiet" type="button" id="dClose">Not now</button></div>');
+    g.lsSet(KEEP, String(Date.now())); onDlg('#dClose', () => dlg.close());
+    onDlg('#kpYes', async e => { busy(e.currentTarget, true); let ok = false; try { ok = await s.persist(); } catch (_) {} if (ok) g.lsSet(KEEP, 'yes'); dlg.close(); toast(ok ? 'Your game stays on this phone' : 'Saved. This browser decides by itself how long. Adding SupEggs to your home screen helps.'); });
+  }
+
   /* ---------- finding somebody to duel ---------- */
   let turn = 0;                                          // goes up with every new screen, so an old search stops by itself
   function lobby(team) {
@@ -174,7 +191,7 @@ SUP.makeOnline = g => {
     }
   }
 
-  const pals = SUP.makeFriends(g, { me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready });
-  return { me: () => me, pals, ref, connect, ready, push, welcome, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
+  const pals = SUP.makeFriends(g, { me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, ready, told });
+  return { me: () => me, pals, ref, connect, ready, push, told, welcome, askKeep, askNew, askOld, askRename, askDelete, askOut, askPass, copy, lobby, esc, call };
 };
 })();
