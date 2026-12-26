@@ -73,6 +73,8 @@ def dump(v): return json.dumps(v, separators=(',', ':'), ensure_ascii=False)
 def digest(secret): return hashlib.sha256(secret.encode()).hexdigest()
 def code(n): return ''.join(secrets.choice(ABC) for _ in range(n))
 def now(): return time.time()
+def today(back=0, at=None): return time.strftime('%Y-%m-%d', time.gmtime((now() if at is None else at) + 19800 - back * 86400))          # days change at midnight in India, for counting only
+def played(p): k = 'A:p:' + today(); return [['PFADD', k, p], ['EXPIRE', k, 40 * 86400]]          # counts players per day without keeping who they were
 
 
 def limit(what, who, most, secs):
@@ -183,7 +185,7 @@ def op_create(b, ip):
             raise taken(name)
         if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': int(now())}), 'NX'])[0]:
             if save: save['uid'] = pid
-            db(seen(pid, save), *([['SET', 's:' + pid, dump(save)]] if save else []), *([['SET', 'b:' + pid, v]] if has else [])); return {'id': pid, 'secret': secret, 'name': name, 'pass': has}
+            db(seen(pid, save), ['SADD', 'A:ids', pid], *played(pid), *([['SET', 's:' + pid, dump(save)]] if save else []), *([['SET', 'b:' + pid, v]] if has else [])); return {'id': pid, 'secret': secret, 'name': name, 'pass': has}
         db(['DEL', name_key(name)])
     raise Oops('busy', 'Please try again.', 503)
 
@@ -194,8 +196,19 @@ def op_login(b, ip):
 
 def hello(u, save):
     """Everything the game wants to know when a player comes in."""
-    p = u['id']; has, wins, asks, _, _, owner = db(['EXISTS', 'b:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', name_key(u['name']), p, 'NX'], ['GET', name_key(u['name'])])
-    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save}          # free: somebody else had this name first, so a new one costs nothing
+    p, key = u['id'], name_key(u['name']); has, wins, asks, _, _, owner, box, all_ = db(['EXISTS', 'b:' + p], ['GET', 'w:' + p], ['SCARD', 'i:' + p], seen(p, save), ['SET', key, p, 'NX'], ['GET', key], ['HGETALL', 'g:' + p], ['GET', 'A:post'], *played(p))[:8]
+    got = (save or {}).get('x'); got = got.get('got') if isinstance(got, dict) else None; got = got if isinstance(got, list) else []; gifts = [x for x in map(load, pairs(box).values()) if x['until'] > now()] + [x for x in open_gifts(all_) if u.get('at', 0) <= x['at']]
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save, 'gifts': [x for x in gifts if x['id'] not in got], 'boss': bool(u.get('boss') or owner == p and key in BOSSES)}          # free: somebody else had this name first, so a new one costs nothing
+
+
+def open_gifts(raw): return [x for x in load(raw) or [] if x['until'] > now()]          # the ones for everybody
+
+
+def op_got(b, ip):
+    """The game has put these gifts into its save, so they can leave the player's box."""
+    u, = signed(b); ids = b.get('ids')
+    if isinstance(ids, list) and 0 < len(ids) <= 60 and all(isinstance(i, str) and re.fullmatch('[%s]{8}' % ABC, i) for i in ids): db(['HDEL', 'g:' + u['id'], *ids])
+    return {}
 
 
 def op_save(b, ip):
@@ -226,7 +239,7 @@ def op_rename(b, ip):
 def op_delete(b, ip):
     u, F, I, O = signed(b, ('SMEMBERS', 'f:'), ('SMEMBERS', 'i:'), ('SMEMBERS', 'o:')); p = u['id']; key = name_key(u['name']); owner, q = db(['GET', key], ['GET', 'q']); q = load(q)
     db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:')] + ([key] if owner == p else []), ['SREM', 'ids', p], ['LREM', 'new', 0, p]]))          # g:, ids and new are from the admin page, which is put away for now
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:')] + ([key] if owner == p else []), ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p]] + ([['DEL', 'A:who:' + u['boss']]] if u.get('boss') else [])))          # ids and new are from the first admin page
     if q and q['id'] == p: db(['DEL', 'q'])
     return {}
 
@@ -678,11 +691,131 @@ def op_duel(b, ip):
     if st['over']:
         out.update(won=st['wins'][me] == 2, left='foe' if st['gone'] == foe else 'me' if st['gone'] == me else '')
         if db(['SET', 'e:' + d, 1, 'NX', 'EX', DUEL_LIFE])[0]:
-            db(['INCR', 'w:' + m['p'][0 if st['wins'][0] == 2 else 1]['id']])       # counted once
+            k = 'A:d:' + today(); db(['INCR', 'w:' + m['p'][0 if st['wins'][0] == 2 else 1]['id']], ['INCR', k], ['EXPIRE', k, 40 * 86400])       # counted once
             ks = ['m:' + p['id'] for p in m['p']]; old = [k for k, v in zip(ks, db(*[['GET', k] for k in ks])) if v == d]
             if old: db(['DEL'] + old)
     else: out.update(chosen=bool(st['got'][me]), ready=bool(st['got'][foe]), secs=max(0, math.ceil(st['ends'][me] - now())))
     return out
+
+
+# ---------- the admin panel, see admin/index.html ----------
+# Two things open it: being logged in as Ary or Takku, and the admin code. The code is a setting on Vercel and is never written down here.
+BOSSES, CODE_MIN, TRIES, LOCKED = {'n:ary': 'Ary', 'n:takku': 'Takku'}, 16, 8, 900
+GIFT_MAX = {'kaudi': 100000, 'gems': 500}; EGGS_MAX, GIFT_DAYS, OPEN_GIFTS = 10, 14, 5
+
+
+def note(me, what, name=''): db(['LPUSH', 'A:log', dump({'t': int(now()), 'who': me, 'what': what, 'name': name})], ['LTRIM', 'A:log', 0, 299])
+
+
+def boss(b):
+    """Who is asking? The first right code ties the panel to that player for good, so later nobody gets in by taking the name."""
+    u, = signed(b); pid = u.pop('id'); me = u.get('boss') or BOSSES.get(name_key(u['name'])); want = (os.environ.get('ADMIN_CODE_ARY') or '').strip()          # one code for both, the setting kept its first name
+    if not me: raise Oops('admin', 'Only Ary and Takku can open this.', 403)
+    if len(want) < CODE_MIN: raise Oops('nocode', 'No admin code is set yet.', 503)
+    k = 'A:no:' + pid; n = db(['INCR', k], ['EXPIRE', k, LOCKED])[0]          # counted before looking, so many tries at once do not help
+    if n > TRIES: raise Oops('slow', 'Too many wrong codes. Please wait 15 minutes.', 429)
+    given = b.get('code'); given = given.strip() if isinstance(given, str) and len(given) <= 200 else ''
+    if not hmac.compare_digest(digest(given), digest(want)): note(me, 'typed a wrong admin code'); raise Oops('code', 'That code is not right.', 401)
+    db(['DEL', k])
+    if not u.get('boss'):
+        w = 'A:who:' + me; _, had, owner = db(['SET', w, pid, 'NX'], ['GET', w], ['GET', name_key(u['name'])])
+        if owner != pid or had != pid and db(['EXISTS', 'u:' + had])[0]: raise Oops('admin', 'The panel belongs to another ID.', 403)
+        if not db(['SET', 'k:' + pid, 1, 'NX', 'EX', 10])[0]: raise Oops('busy', 'Please try again.', 503)
+        try: u = load(db(['GET', 'u:' + pid])[0]); u['boss'] = me; db(['SET', w, pid], ['SET', 'u:' + pid, dump(u), 'XX'])
+        finally: db(['DEL', 'k:' + pid])
+    return me
+
+
+def num(v, lo=0, hi=10 ** 9): return max(lo, min(hi, int(v))) if isinstance(v, (int, float)) and not isinstance(v, bool) and v == v and abs(v) < 1e15 else lo
+def words(v, most): return ''.join(ch for ch in ' '.join(v.split()) if unicodedata.category(ch)[0] != 'C' or ch == '\u200d')[:most] if isinstance(v, str) else ''
+
+
+def everybody():
+    """All players as (id, name, made, last seen, level, plays now). Only the panel asks for this."""
+    if db(['SET', 'A:ids:done', 1, 'NX'])[0]:          # once: players from before the panel are put on the list too
+        cur = '0'
+        while True:
+            cur, ks = db(['SCAN', cur, 'MATCH', 'u:*', 'COUNT', 500])[0]
+            if ks: db(['SADD', 'A:ids', *[k[2:] for k in ks]])
+            if str(cur) == '0': break
+    ids, out = db(['SMEMBERS', 'A:ids'])[0] or [], []
+    for i in range(0, len(ids), 200):
+        ps = ids[i:i + 200]; got = db(['MGET', *[k + p for k in ('u:', 'a:', 't:') for p in ps]])[0]; m = len(ps)
+        for p, u, a, on in zip(ps, got[:m], got[m:2 * m], got[2 * m:]):
+            if u: u = load(u); t, lv = load(a) or (0, 1); out.append({'id': p, 'name': u['name'], 'at': u.get('at', 0), 'seen': t, 'lv': lv, 'on': bool(on) or now() - t < 300, 'boss': bool(u.get('boss'))})
+    return out
+
+
+def target(b):
+    p = b.get('pid'); raw = db(['GET', 'u:' + p])[0] if is_id(p) else None
+    if not raw: raise Oops('nobody', 'This player is not there any more.', 404)
+    return p, load(raw)
+
+
+def sure(b):
+    if b.get('sure') is not True: raise Oops('sure', 'Please confirm this first.')
+
+
+def adm_home(b, me):
+    if b.get('hello') is True: note(me, 'opened the panel')
+    t0 = time.time(); L = everybody(); days = [today(d) for d in range(7)]; r = db(*[c for d in days for c in (['PFCOUNT', 'A:p:' + d], ['GET', 'A:d:' + d])], ['GET', 'A:post']); ms = int((time.time() - t0) * 1000); new = [today(at=p['at']) for p in L]
+    return {'players': len(L), 'online': sum(p['on'] for p in L), 'days': [{'day': d, 'new': new.count(d), 'played': int(r[i * 2] or 0), 'duels': int(r[i * 2 + 1] or 0)} for i, d in enumerate(days)],
+        'newest': sorted(L, key=lambda p: -p['at'])[:8], 'gifts': open_gifts(r[-1]), 'ms': ms, 'bell': bool(push_key())}
+
+
+def adm_players(b, me):
+    """Part of a name is enough. Without one: whoever played last."""
+    q = b.get('q'); q = name_key(q[:40])[2:] if isinstance(q, str) else ''; L = [p for p in everybody() if q in name_key(p['name'])[2:]]
+    return {'found': len(L), 'list': sorted(L, key=lambda p: (name_key(p['name'])[2:] != q, not p['on'], -p['seen']))[:40]}
+
+
+def adm_player(b, me):
+    p, u = target(b); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save comes from the player's phone, so nothing in it is trusted
+    t, lv = load(a) or (0, 1); f, x = part('found'), part('x')
+    return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': bool(u.get('boss')), 'seen': t, 'lv': lv, 'on': bool(on) or now() - t < 300, 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'xp': num(x.get('xp')),
+        'found': {i: num(f.get(i)) for i in CARDS if num(f.get(i))}, 'eggs': {r: num(part('inv').get(r)) for r in STARS if num(part('inv').get(r))}, 'gifts': [g for g in map(load, pairs(box).values()) if g['until'] > now()]}
+
+
+def adm_gift(b, me):
+    """To one player, or with pid 'all' to everybody who has an ID now. The page makes the gift's id, so pressing twice still sends it once."""
+    gid, eggs = b.get('gid'), b.get('eggs') if isinstance(b.get('eggs'), dict) else {}; g = {k: num(b.get(k), 0, m) for k, m in GIFT_MAX.items()}; g['eggs'] = {r: num(eggs.get(r), 0, EGGS_MAX) for r in STARS if num(eggs.get(r), 0, EGGS_MAX)}
+    if not isinstance(gid, str) or not re.fullmatch('[%s]{8}' % ABC, gid): raise Oops('bad', 'Could not read that.')
+    if not g['kaudi'] and not g['gems'] and not g['eggs']: raise Oops('empty', 'Put something in the gift first.')
+    sure(b); t = int(now()); g.update(id=gid, note=words(b.get('note'), 120), by=me, at=t, until=t + GIFT_DAYS * 86400)
+    what = ', '.join(['%d %s' % (g[k], n) for k, n in (('kaudi', 'Kaudi'), ('gems', 'Gem' if g['gems'] == 1 else 'Gems')) if g[k]] + ['%d %s egg%s' % (n, r, '' if n == 1 else 's') for r, n in g['eggs'].items()])
+    if b.get('pid') == 'all':
+        L = open_gifts(db(['GET', 'A:post'])[0])
+        if any(x['id'] == gid for x in L): return {}
+        if len(L) >= OPEN_GIFTS: raise Oops('many', 'Five gifts to everyone are still open. Take one back first.')
+        db(['SET', 'A:post', dump(L + [g])]); note(me, 'sent a gift to everyone: ' + what); return {}
+    p, u = target(b)
+    if db(['HSETNX', 'g:' + p, gid, dump(g)], poke(p, 'T'))[0]: note(me, 'sent a gift: ' + what, u['name'])          # T: an open game looks at the server and finds it
+    return {}
+
+
+def adm_takeback(b, me):
+    """Stops a gift. Whoever has opened it already keeps it."""
+    gid = b.get('gid')
+    if not isinstance(gid, str): raise Oops('bad', 'Could not read that.')
+    if b.get('pid') == 'all':
+        L = open_gifts(db(['GET', 'A:post'])[0]); left = [g for g in L if g['id'] != gid]
+        if len(left) < len(L): db(['SET', 'A:post', dump(left)]); note(me, 'took back a gift to everyone')
+        return {}
+    p, u = target(b); gone = db(['HDEL', 'g:' + p, gid])[0]
+    if gone: note(me, 'took back a gift', u['name'])
+    return {'gone': bool(gone)}
+
+
+def adm_log(b, me): return {'log': [load(v) for v in db(['LRANGE', 'A:log', 0, 99])[0] or []]}
+
+
+JOBS = {k[4:]: f for k, f in list(globals().items()) if k.startswith('adm_')}
+
+
+def op_admin(b, ip):
+    me = boss(b); job = JOBS.get(b.get('do')) if isinstance(b.get('do'), str) else None
+    if not job: raise Oops('bad', 'Could not read that.')
+    return dict(job(b, me), me=me)
 
 
 OPS = {k[3:]: f for k, f in list(globals().items()) if k.startswith('op_')}
