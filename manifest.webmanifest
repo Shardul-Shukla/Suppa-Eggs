@@ -1,7 +1,7 @@
 {
   "name": "SupEggs",
   "short_name": "SupEggs",
-  "description": "Peel the foil, bite the chocolate, meet who is inside.",
+  "description": "Peel the foil, smash the chocolate egg, meet who is inside.",
   "id": "/",
   "start_url": "./",
   "scope": "./",

@@ -65,17 +65,24 @@ const AU = (() => {
       bp.type = 'bandpass'; bp.Q.value = 0.7; bp.frequency.setValueAtTime(7000, t); bp.frequency.exponentialRampToValueAtTime(1800, t + 0.5);
       s.connect(bp); bp.connect(g); g.connect(master); env(g, t, 0.02, 1.2, 0.5); s.start(t); burst(t, 3000, 12000, 0.35, 0.3);
     },
-    crunch(last) {               // the chocolate snaps, a little different every time
+    crunch() {                   // chocolate snaps, a little different every time
       if (!ok()) return; const t = ctx.currentTime, r = 0.85 + Math.random() * 0.35;
       burst(t, 900 * r, 9000, 1, 0.12); burst(t + 0.03, 2400 * r, 13000, 0.6, 0.05); tone(170 * r, 48, t, 0.17, 'sine', 0.75);
       for (let i = 0; i < 4; i++) burst(t + 0.05 + Math.random() * 0.13, 1500 + Math.random() * 2500, 11000, 0.25 + Math.random() * 0.25, 0.035);
-      if (last) { tone(95, 34, t, 0.45, 'sine', 0.8); burst(t + 0.02, 300, 5000, 0.7, 0.3); [1568, 2093, 2637].forEach((f, i) => tone(f, f, t + 0.12 + i * 0.06, 0.4, 'triangle', 0.16)); }
     },
-    munch(k) {                   // chewing: a soft jaw, with crumbs in it
-      if (!ok()) return; const t = ctx.currentTime, f = (215 - (k || 0) * 16) * (0.93 + Math.random() * 0.14);
-      tone(f, f * 0.52, t, 0.12, 'sine', 0.5); burst(t, 250, 1500, 0.45, 0.08); for (let i = 0; i < 2; i++) burst(t + 0.02 + Math.random() * 0.06, 2200, 8000, 0.16, 0.025);
+    swing(big) {                 // the hammer comes down
+      if (!ok()) return; const t = ctx.currentTime, s = src(noise), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = 1.4;
+      bp.frequency.setValueAtTime(420, t); bp.frequency.exponentialRampToValueAtTime(big ? 2600 : 1900, t + 0.1); s.connect(bp); bp.connect(g); g.connect(master); env(g, t, 0.06, big ? 0.7 : 0.45, 0.07); s.start(t, Math.random(), 0.2);
     },
-    gulp() { if (ok()) { const t = ctx.currentTime; tone(330, 110, t, 0.11, 'sine', 0.55); tone(150, 290, t + 0.1, 0.09, 'sine', 0.4); } },
+    bonk(k) {                    // wood on chocolate: a knock, the shell cracks, crumbs fall. k: how far the egg is, 0 to 1, it sounds higher each time
+      if (!ok()) return; const t = ctx.currentTime, r = (0.94 + Math.random() * 0.1) * (1 + k * 0.22);
+      tone(400 * r, 255 * r, t, 0.08, 'triangle', 0.8); tone(850 * r, 690 * r, t, 0.035, 'sine', 0.35); tone(160 * r, 50, t, 0.17, 'sine', 0.85);
+      burst(t, 1100, 10000, 0.85, 0.06); burst(t + 0.035, 2600, 13000, 0.55, 0.05); for (let i = 0; i < 5; i++) burst(t + 0.07 + Math.random() * 0.2, 1800 + Math.random() * 2600, 11000, 0.1 + Math.random() * 0.2, 0.03);
+    },
+    smash() {                    // the whole shell falls apart, pieces rain down
+      if (!ok()) return; const t = ctx.currentTime; tone(112, 32, t, 0.5, 'sine', 0.95); burst(t, 260, 6000, 0.9, 0.28); burst(t + 0.02, 2500, 14000, 0.65, 0.16);
+      for (let i = 0; i < 12; i++) burst(t + 0.1 + Math.random() * 0.6, 1400 + Math.random() * 3200, 12000, 0.1 + Math.random() * 0.22, 0.04); [1568, 2093, 2637].forEach((f, i) => tone(f, f, t + 0.1 + i * 0.06, 0.4, 'triangle', 0.16));
+    },
     whoosh(up) {                 // something flies past
       if (!ok()) return; const t = ctx.currentTime, s = src(noise), bp = ctx.createBiquadFilter(), g = ctx.createGain(); bp.type = 'bandpass'; bp.Q.value = 1.1;
       bp.frequency.setValueAtTime(up ? 500 : 3200, t); bp.frequency.exponentialRampToValueAtTime(up ? 3200 : 500, t + 0.24); s.connect(bp); bp.connect(g); g.connect(master); env(g, t, 0.07, 0.6, 0.2); s.start(t, Math.random(), 0.35);
@@ -282,9 +289,9 @@ function eggN(u, v) {
   const n = [du[1] * dv[2] - du[2] * dv[1], du[2] * dv[0] - du[0] * dv[2], du[0] * dv[1] - du[1] * dv[0]], l = Math.hypot(n[0], n[1], n[2]) || 1;
   return [n[0] / l, n[1] / l, n[2] / l];
 }
-function calcN(pos, nor) {      // normals from the grid, wrapping across the seam so there is no visible line
+function calcN(pos, nor, from, to) {      // normals from the grid, of all rows or only some, wrapping across the seam so there is no visible line
   const W = SU + 1;
-  for (let j = 0; j <= SV; j++) for (let i = 0; i <= SU; i++) {
+  for (let j = from || 0, e = to === undefined ? SV : to; j <= e; j++) for (let i = 0; i <= SU; i++) {
     const k = j * W + i;
     if (j === 0 || j === SV) { nor[k * 3] = 0; nor[k * 3 + 1] = j ? -1 : 1; nor[k * 3 + 2] = 0; continue; }
     const L = j * W + (i === 0 ? SU - 1 : i - 1), R = j * W + (i === SU ? 1 : i + 1), U = (j - 1) * W + i, D = (j + 1) * W + i;
@@ -376,7 +383,7 @@ function poseFoil(g, p) {       // p: 0 = wrapped, 1 = fully peeled open
   d.twist.visible = p < 0.06;
 }
 
-/* ---------- chocolate: a grid we can bite chunks out of ---------- */
+/* ---------- chocolate: a grid the hammer can dent ---------- */
 const CH_A = new T.Color('#5A2E1A'), CH_B = new T.Color('#7B4528'), CH_IN = new T.Color('#B27648'), CREAM = new T.Color('#F6E3C0');
 function buildChoc() {
   const nv = (SU + 1) * (SV + 1), pos = new Float32Array(nv * 3), col = new Float32Array(nv * 3), nor = new Float32Array(nv * 3), uv = new Float32Array(nv * 2), c = new T.Color();
@@ -390,17 +397,116 @@ function buildChoc() {
   const mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.36, metalness: 0.05, envMap: ENV, envMapIntensity: 1.0 }));
   mesh.add(new T.Mesh(geo, hull(0.05))); return mesh;
 }
-function carve(mesh, c, n, R, D, seed) {           // c: bite centre on the surface, n: outward normal, R: bite radius, D: depth
+function carve(mesh, c, n, R, D, seed) {           // a dent. c: its middle on the surface, n: outward normal, R: radius, D: depth
   const geo = mesh.geometry, pos = geo.attributes.position.array, col = geo.attributes.color.array, nor = geo.attributes.normal.array;
-  const t = new T.Vector3(0, 1, 0).cross(n); if (t.lengthSq() < 1e-3) t.set(1, 0, 0); t.normalize(); const b = new T.Vector3().crossVectors(n, t), w = new T.Vector3();
+  const t = new T.Vector3(0, 1, 0).cross(n); if (t.lengthSq() < 1e-3) t.set(1, 0, 0); t.normalize(); const b = new T.Vector3().crossVectors(n, t), w = new T.Vector3(); let k0 = pos.length, k1 = 0;
   for (let k = 0, m = pos.length / 3; k < m; k++) {
     w.set(pos[k * 3] - c.x, pos[k * 3 + 1] - c.y, pos[k * 3 + 2] - c.z); const d = w.length(); if (d > R * 1.2) continue;
-    const th = Math.atan2(w.dot(b), w.dot(t)), Rt = R * (1 + 0.1 * Math.cos(8 * th + seed) + 0.05 * Math.cos(13 * th + 2 * seed)); if (d >= Rt) continue;
-    const s = d / Rt, dep = D * Math.sqrt(1 - s * s), wg = 1 - sm(0.7, 0.96, s);
+    const th = Math.atan2(w.dot(b), w.dot(t)), Rt = R * (1 + 0.13 * Math.cos(5 * th + seed) + 0.08 * Math.cos(11 * th + 2 * seed)); if (d >= Rt) continue;
+    const s = d / Rt, dep = D * Math.sqrt(1 - s * s), wg = 1 - sm(0.7, 0.96, s); k0 = Math.min(k0, k); k1 = Math.max(k1, k);
     pos[k * 3] -= n.x * dep; pos[k * 3 + 1] -= n.y * dep; pos[k * 3 + 2] -= n.z * dep;
     col[k * 3] += (CH_IN.r - col[k * 3]) * wg; col[k * 3 + 1] += (CH_IN.g - col[k * 3 + 1]) * wg; col[k * 3 + 2] += (CH_IN.b - col[k * 3 + 2]) * wg;
   }
-  calcN(pos, nor); geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = geo.attributes.color.needsUpdate = true; geo.computeBoundingSphere();
+  if (k1 >= k0) calcN(pos, nor, Math.max(0, Math.floor(k0 / (SU + 1)) - 1), Math.min(SV, Math.floor(k1 / (SU + 1)) + 1)); geo.attributes.position.needsUpdate = geo.attributes.normal.needsUpdate = geo.attributes.color.needsUpdate = true;
+}
+
+/* ---------- cracks: thin strips that lie on the shell and follow its dents, the light inside shines through them ---------- */
+const uvOf = p => [(Math.atan2(p.z, p.x) / TAU + 1) % 1, Math.acos(Math.max(-1, Math.min(1, p.y / EGG_TOP))) / Math.PI];      // the place on the egg that lies in this direction, the other way round than eggP
+const CRK = { list: [], shine: [], ink: new T.MeshBasicMaterial({ color: '#2A110A', side: T.DoubleSide }), rim: new T.MeshBasicMaterial({ color: '#C98A5B', side: T.DoubleSide }), light: new T.MeshBasicMaterial({ vertexColors: true, side: T.DoubleSide }) }, cv1 = new T.Vector3(), cGlow = new T.Color(), cWhite = new T.Color('#fff');
+let shineT = null;
+function shine(col, size, add) {                     // a soft ball of light
+  if (!shineT) { const c = document.createElement('canvas'), x = c.getContext('2d'); c.width = c.height = 128; const r = x.createRadialGradient(64, 64, 0, 64, 64, 64); [[0, 1], [0.22, 0.95], [0.5, 0.42], [0.78, 0.1], [1, 0]].forEach(([a, o]) => r.addColorStop(a, 'rgba(255,255,255,' + o + ')')); x.fillStyle = r; x.fillRect(0, 0, 128, 128); shineT = new T.CanvasTexture(c); }
+  const s = new T.Sprite(new T.SpriteMaterial({ map: shineT, color: col, transparent: true, depthWrite: false, depthTest: !add, blending: add ? T.AdditiveBlending : T.NormalBlending })); s.scale.setScalar(size); return s;
+}
+function onShell(u, v, lift, out, o) {              // where a place on the egg is now, with all its dents. lift: a hair above it
+  const A = choc.geometry.attributes, P = A.position.array, N = A.normal.array, W = (SU + 1) * 3, x = u * SU, y = clamp01(v) * SV, i = Math.min(SU - 1, x | 0), j = Math.min(SV - 1, y | 0), a = x - i, b = y - j;
+  for (let c = 0, k = j * W + i * 3; c < 3; c++, k++) out[o + c] = ((P[k] + N[k] * lift) * (1 - a) + (P[k + 3] + N[k + 3] * lift) * a) * (1 - b) + ((P[k + W] + N[k + W] * lift) * (1 - a) + (P[k + W + 3] + N[k + W + 3] * lift) * a) * b;
+}
+function crackLine(from, dir, len, w) {             // one crack: runs over the shell in a zigzag and gets thinner
+  const P = from.clone(), N = new T.Vector3(), D = dir.clone(), A = new T.Vector3(), out = []; let left = 0, zig = Math.random() < 0.5 ? 1 : -1;
+  for (let s = 0; ; s = Math.min(len, s + 0.05)) {
+    const [u, v] = uvOf(P); P.fromArray(eggP(u, v)); N.fromArray(eggN(u, v)); D.addScaledVector(N, -D.dot(N)).normalize();
+    const old = A.clone(); if (left-- <= 0) { left = 1 + randInt(3); zig = -zig; A.copy(D).applyAxisAngle(N, zig * (0.2 + Math.random() * 0.5)); } else A.addScaledVector(N, -A.dot(N)).normalize();
+    out.push({ p: P.clone(), a: A.clone(), s: old.add(A).cross(N).normalize(), w: w * Math.pow(1 - s / len, 0.75), f: 0.7 * (1 - s / len) }); if (s >= len) return out; P.addScaledVector(A, 0.05);
+  }
+}
+function crackMesh(lines, hole, wide, lift, mat, glow) {      // wide: how much wider than the crack itself, glow: its colour if it shines, white in the middle. All cracks of a blow are one shape, sorted so that they can grow outwards
+  const uv = [], idx = [], col = [], add = (p, f) => { uv.push(...uvOf(p)); if (glow) { cGlow.set(glow).lerp(cWhite, f); col.push(cGlow.r, cGlow.g, cGlow.b); } return uv.length / 2 - 1; };
+  const mid = add(hole.p, 1), rings = [0.5, 1].map(f => hole.ring.map(r => add(cv1.copy(hole.p).addScaledVector(r.d, r.r * f + wide / 2), 1.1 - 0.75 * f))), n = hole.ring.length;
+  for (let i = 0; i < n; i++) { const j = (i + 1) % n, [a, b] = rings; idx.push(mid, a[i], a[j], a[i], b[i], b[j], a[i], b[j], a[j]); }
+  const first = lines.map(l => { const f = uv.length / 2; l.forEach(q => { for (const s of [-1, 1]) add(cv1.copy(q.p).addScaledVector(q.s, s * (q.w + wide) / 2), q.f); }); return f; }), at = [idx.length];
+  for (let k = 0, most = Math.max(1, ...lines.map(l => l.length)) - 1; k < most; k++) { lines.forEach((l, i) => { if (k < l.length - 1) { const a = first[i] + k * 2; idx.push(a, a + 2, a + 1, a + 1, a + 2, a + 3); } }); at.push(idx.length); }
+  const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(uv.length / 2 * 3), 3)); if (glow) g.setAttribute('color', new T.Float32BufferAttribute(col, 3)); g.setIndex(idx); g.setDrawRange(0, at[0]);
+  const m = new T.Mesh(g, mat); m.frustumCulled = false; choc.add(m); CRK.list.push({ g, uv, lift, at, k: 0 });
+}
+function crackAt(spot, k) {                          // a blow leaves a jagged hole and cracks that run away from it. k: how far the egg is, 0 to 1
+  const t = new T.Vector3(0, 1, 0).cross(spot.n); if (t.lengthSq() < 1e-3) t.set(1, 0, 0); t.normalize(); const turn = a => t.clone().applyAxisAngle(spot.n, a), lines = [], n = 5 + randInt(2), a0 = Math.random() * TAU, glow = RAR[RI[S.rar]].glow;
+  for (let i = 0; i < n; i++) {
+    const l = crackLine(spot.p, turn(a0 + (i + (Math.random() - 0.5) * 0.4) / n * TAU), (0.7 + 0.35 * k) * (i % 2 ? 0.75 : 1.1) * (0.85 + Math.random() * 0.3), 0.055), q = l[Math.floor(l.length * (0.45 + Math.random() * 0.15))]; lines.push(l);
+    if (i % 2 === 0) lines.push(crackLine(q.p, q.a.clone().applyAxisAngle(q.p.clone().normalize(), (randInt(2) ? 1 : -1) * (0.6 + Math.random() * 0.3)), 0.25 + Math.random() * 0.2, 0.034));      // a side crack
+  }
+  const ring = Array.from({ length: 10 }, (_, i) => ({ d: turn(a0 + (i + (Math.random() - 0.5) * 0.4) / 10 * TAU), r: (i % 2 ? 0.1 : 0.17) + Math.random() * 0.035 })), hole = { p: spot.p, ring }, low = { p: spot.p.clone().addScaledVector(cv1.set(0, -1, 0).addScaledVector(spot.n, spot.n.y).normalize(), 0.022), ring };
+  crackMesh(lines, hole, 0.05, 0.008, CRK.ink); crackMesh([], hole, 0.006, 0.013, CRK.rim); crackMesh(lines, low, -0.012, 0.018, CRK.light, glow); const s = shine(glow, 1.05, true); s.position.copy(spot.p); s.material.opacity = 0; s.userData.n = spot.n; choc.add(s); CRK.shine.push(s);
+}
+function layCracks() { CRK.list.forEach(c => { const p = c.g.attributes.position; for (let i = 0; i < c.uv.length / 2; i++) onShell(c.uv[i * 2], c.uv[i * 2 + 1], c.lift, p.array, i * 3); p.needsUpdate = true; }); }      // puts all cracks back on the shell after a new dent
+function stepCracks(dt) {                            // they race off within a tenth of a second, and the light behind them breathes
+  CRK.list.forEach(c => { const n = c.at.length - 1; if (c.k < n) { c.k = Math.min(n, c.k + dt / 0.1 * n); c.g.setDrawRange(0, c.at[Math.floor(c.k)]); } });
+  if (!CRK.list.length) return; const w = RM ? 0.5 : 0.5 + 0.5 * Math.sin(S.t * 6); CRK.light.color.setScalar(0.92 + 0.08 * w);
+  CRK.shine.forEach(s => { s.material.opacity = clamp01(cv1.copy(s.userData.n).transformDirection(choc.matrixWorld).z * 1.6 - 0.5) * (0.22 + 0.2 * S.hits / S.nb + 0.12 * w); });      // a hole on the far side does not shine through
+}
+
+/* ---------- the shell breaks into real pieces ---------- */
+const SHELL = 0.1, SHARD = new T.MeshStandardMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.05, envMap: ENV });
+function shatter(hit) {                              // cuts the shell up: every bit of it belongs to the nearest of a few points, more of them where the hammer landed. Gives the pieces, each around its own middle
+  const A = choc.geometry.attributes, P = A.position.array, N = A.normal.array, K = A.color.array, ST = 3, cu = SU / ST, cv = SV / ST, gw = cu + 1, ng = gw * (cv + 1), rnd = m => (Math.random() - 0.5) * m, seeds = [];
+  for (let i = 0; i < 13; i++) seeds.push(eggP((i * 0.618 + rnd(0.14) + 1) % 1, clamp01(Math.acos(1 - (2 * i + 1) / 13) / Math.PI + rnd(0.07)))); for (let i = 0; i < 5; i++) seeds.push([hit.x + rnd(0.9), hit.y + rnd(0.9), hit.z + rnd(0.9)]);
+  const ns = seeds.length, MAX = ng + 3000, X = new Float32Array(MAX * 9), far = new Float32Array(MAX * ns), who = new Uint8Array(ng), rough = Float32Array.from({ length: cu * (cv + 1) * ns }, () => rnd(0.12)); let nv = ng;          // X: place, direction and colour of every point, far: how far it is from each seed. rough: so the edges are not straight
+  for (let j = 0, g = 0; j <= cv; j++) for (let i = 0; i <= cu; i++, g++) {
+    const k = (j * ST * (SU + 1) + i * ST) * 3, r = (j * cu + (j && j < cv ? i % cu : 0)) * ns; let best = 1e9;          // the seam and the two tips have to agree with themselves
+    for (let c = 0; c < 3; c++) { X[g * 9 + c] = P[k + c]; X[g * 9 + 3 + c] = N[k + c]; X[g * 9 + 6 + c] = K[k + c]; }
+    for (let q = 0; q < ns; q++) { const s = seeds[q], x = P[k] - s[0], y = P[k + 1] - s[1], z = P[k + 2] - s[2], d = x * x + y * y + z * z + rough[r + q]; far[g * ns + q] = d; if (d < best) { best = d; who[g] = q; } }
+  }
+  const tris = seeds.map(() => []), rims = seeds.map(() => []);
+  const between = (a, b, k) => { if (nv === MAX) return a; for (let i = 0; i < 9; i++) X[nv * 9 + i] = X[a * 9 + i] + (X[b * 9 + i] - X[a * 9 + i]) * k; for (let i = 0; i < ns; i++) far[nv * ns + i] = far[a * ns + i] + (far[b * ns + i] - far[a * ns + i]) * k; return nv++; };
+  const cut = (poly, me, you) => {                   // keeps the part that is nearer to me than to you. poly: a point, whether the edge after it is broken, the next point, ...
+    const out = []; for (let i = 0; i < poly.length; i += 2) { const a = poly[i], b = poly[(i + 2) % poly.length], x = far[a * ns + you] - far[a * ns + me], y = far[b * ns + you] - far[b * ns + me]; if (x >= 0) out.push(a, poly[i + 1]); if (x >= 0 !== y >= 0) out.push(between(a, b, x / (x - y)), x >= 0 ? 1 : poly[i + 1]); } return out;
+  };
+  const face = (a, b, c) => {
+    if (who[a] === who[b] && who[b] === who[c]) { tris[who[a]].push(a, b, c); return; } const ids = [...new Set([who[a], who[b], who[c]])];
+    for (const me of ids) { let poly = [a, 0, b, 0, c, 0]; for (const you of ids) if (you !== me) poly = cut(poly, me, you); for (let t = 2; t < poly.length - 2; t += 2) tris[me].push(poly[0], poly[t], poly[t + 2]); if (poly.length > 4) for (let t = 0; t < poly.length; t += 2) if (poly[t + 1]) rims[me].push(poly[t], poly[(t + 2) % poly.length]); }
+  };
+  for (let j = 0; j < cv; j++) for (let i = 0; i < cu; i++) { const a = j * gw + i, c = a + gw; face(a, a + 1, c); face(a + 1, c + 1, c); }
+  const all = nv * 2 + rims.reduce((s, r) => s + r.length * 2, 0), pos = new Float32Array(all * 3), nor = new Float32Array(all * 3), col = new Float32Array(all * 3), IN = [0.62, 0.38, 0.22], RIM = [CH_IN.r, CH_IN.g, CH_IN.b]; let w = nv * 2;          // one set of points for all pieces: outside, inside, then the broken edges
+  for (let i = 0; i < nv; i++) for (let c = 0; c < 3; c++) { const o = i * 3 + c, q = o + nv * 3, n = X[i * 9 + 3 + c]; pos[o] = X[i * 9 + c]; nor[o] = n; col[o] = X[i * 9 + 6 + c]; pos[q] = pos[o] - n * SHELL; nor[q] = -n; col[q] = IN[c]; }
+  const at = new T.BufferAttribute(pos, 3), an = new T.BufferAttribute(nor, 3), ac = new T.BufferAttribute(col, 3), ball = new T.Sphere(new T.Vector3(), 2), key = i => Math.round(pos[i * 3] * 2e3) + ',' + Math.round(pos[i * 3 + 1] * 2e3) + ',' + Math.round(pos[i * 3 + 2] * 2e3), out = [];
+  tris.forEach((t, id) => {
+    if (!t.length) return; const r = rims[id], idx = t.slice(), dir = new Map(), mid = new T.Vector3(), ways = []; for (let i = 0; i < t.length; i += 3) idx.push(t[i] + nv, t[i + 2] + nv, t[i + 1] + nv); t.forEach(i => { mid.x += pos[i * 3]; mid.y += pos[i * 3 + 1]; mid.z += pos[i * 3 + 2]; }); mid.divideScalar(t.length);
+    for (let i = 0; i < r.length; i += 2) { const a = r[i] * 3, c = r[i + 1] * 3, x = pos[c] - pos[a], y = pos[c + 1] - pos[a + 1], z = pos[c + 2] - pos[a + 2], p = y * nor[a + 2] - z * nor[a + 1], q = z * nor[a] - x * nor[a + 2], s = x * nor[a + 1] - y * nor[a], l = Math.hypot(p, q, s) || 1;
+      for (const v of [r[i], r[i + 1]]) { const k = key(v); let d = dir.get(k); if (!d) dir.set(k, d = [0, 0, 0]); d[0] += p / l; d[1] += q / l; d[2] += s / l; ways.push(d); } }          // neighbours share the direction of their edge, so the outline has no gaps
+    r.forEach((v, i) => { const d = ways[i], l = Math.hypot(d[0], d[1], d[2]) || 1; for (const up of [1, -1]) { for (let c = 0; c < 3; c++) { const o = w * 3 + c; pos[o] = pos[(up > 0 ? v : v + nv) * 3 + c]; nor[o] = d[c] / l + nor[v * 3 + c] * up * 0.45; col[o] = RIM[c]; } w++; } if (i % 2) idx.push(w - 4, w - 3, w - 1, w - 4, w - 1, w - 2); });
+    const g = new T.BufferGeometry(); g.setAttribute('position', at); g.setAttribute('normal', an); g.setAttribute('color', ac); g.setIndex(idx); g.boundingSphere = ball; const m = new T.Mesh(g, SHARD), p = new T.Group(); m.add(new T.Mesh(g, hull(0.03))); m.position.copy(mid).negate(); p.add(m); p.position.copy(mid); out.push({ m: p, c: mid, g });
+  });
+  return out;
+}
+
+/* ---------- the hammer: a wooden mallet, its bands have the colour of the egg ---------- */
+const ARM = 1.12, HEAD = 0.84;                       // from the hand to the middle of the head, and how long the head is
+const starGeo = (n, R, r) => { const s = new T.Shape(); for (let i = 0; i < n * 2; i++) { const a = Math.PI / 2 + i * Math.PI / n, q = i % 2 ? r : R; s[i ? 'lineTo' : 'moveTo'](Math.cos(a) * q, Math.sin(a) * q); } return new T.ShapeGeometry(s); };
+function buildHammer() {                             // the hand is at 0,0,0. The head is to its left and lands with the lower end
+  const g = new T.Group(), arm = new T.Group(), head = new T.Group(), stick = new T.Group(), bands = [], lathe = pts => new T.LatheGeometry(pts.map(p => new T.Vector2(p[0], p[1])), 32), gold = '#FFC93C';
+  const cv = document.createElement('canvas'), x = cv.getContext('2d'); cv.width = 256; cv.height = 64; x.fillStyle = '#E3AA6B'; x.fillRect(0, 0, 256, 64);
+  for (let i = 0; i < 13; i++) { x.strokeStyle = i % 3 ? '#C98A4E' : '#F2C891'; x.lineWidth = 2 + i % 3; x.beginPath(); for (let y = 0; y <= 64; y += 4) x.lineTo(i * 19.7 + 9 + Math.sin(y / 13 + i * 2) * 3, y); x.stroke(); }
+  const map = new T.CanvasTexture(cv), wood = (par, pts, tint) => { part(par, lathe(pts), '#fff').material = new T.MeshToonMaterial({ map, color: tint, gradientMap: GM }); };
+  head.position.x = stick.position.x = -ARM; stick.rotation.z = -Math.PI / 2; arm.add(head, stick); g.add(arm);
+  wood(head, [[0.25, -0.27], [0.287, -0.13], [0.295, 0], [0.287, 0.13], [0.25, 0.27]], '#fff');
+  const cap = [[0, 0.21], [0.22, 0.21], [0.31, 0.225], [0.338, 0.265], [0.338, 0.35], [0.315, 0.4], [0.255, HEAD / 2], [0, HEAD / 2]], ring = [[0.24, 0.13], [0.312, 0.14], [0.322, 0.17], [0.312, 0.2], [0.24, 0.21]];
+  for (const s of [1, -1]) {
+    const side = pts => lathe(s > 0 ? pts : pts.map(p => [p[0], -p[1]]).reverse()); bands.push(part(head, side(cap), '#FF5A4E')); part(head, side(ring), gold, { ol: 0.022 });
+    [[INKC, 0.225, 0.006], ['#FFF6E6', 0.165, 0.012]].forEach(([c, r, y]) => part(head, starGeo(5, r, r * 0.5), c, { p: [0, s * (HEAD / 2 + y), 0], r: [-s * Math.PI / 2, 0, 0], ol: 0 }));
+  }
+  wood(stick, [[0, -0.42], [0.058, -0.415], [0.078, -0.39], [0.078, 0.3], [0.088, ARM], [0.088, ARM + 0.3]], '#D79A6A');
+  for (let i = 0; i < 4; i++) part(stick, lathe([[0.07, -0.05], [0.115, -0.042], [0.126, 0], [0.115, 0.042], [0.07, 0.05]]), i % 2 ? '#FFF1D6' : '#FF5A4E', { p: [0, ARM - 0.1 + i * 0.1, 0], ol: 0.02 });
+  part(stick, G.s, gold, { p: [0, ARM + 0.36, 0], s: 0.135, ol: 0.03 }); return { g, arm, bands };
 }
 
 /* ---------- particles and pedestal ---------- */
@@ -412,8 +518,9 @@ function spawn(kind, col, pos, vel, size, ttl, grav) {
 }
 function stepParts(dt) {
   for (let i = parts.length - 1; i >= 0; i--) {
-    const p = parts[i]; p.t += dt; p.v.y -= p.g * dt; p.m.position.addScaledVector(p.v, dt); p.m.rotation.x += 6 * dt; p.m.rotation.y += 4 * dt;
-    const k = p.t / p.ttl; p.m.scale.setScalar(p.size * (k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1)); if (k >= 1) { scene.remove(p.m); parts.splice(i, 1); }
+    const p = parts[i], w = p.spin || [6, 4, 0]; p.t += dt; p.v.y -= p.g * dt; p.m.position.addScaledVector(p.v, dt); p.m.rotation.x += w[0] * dt; p.m.rotation.y += w[1] * dt; p.m.rotation.z += w[2] * dt;
+    if (p.spin && p.v.y < 0 && p.m.position.y < PED_TOP + 0.1 && p.m.position.z < 0 && Math.hypot(p.m.position.x, p.m.position.z) < 1.8) { p.v.y *= -0.35; p.v.x *= 0.6; p.v.z *= 0.6; p.spin = w.map(v => v * 0.4); }      // a piece of the shell lands on the plate, behind whoever comes out
+    const k = p.t / p.ttl; p.m.scale.setScalar(p.size * (k > 0.6 ? Math.max(0, 1 - (k - 0.6) / 0.4) : 1)); if (k >= 1) { scene.remove(p.m); if (p.end) p.end(); parts.splice(i, 1); }
   }
 }
 function burstAt(pos, n, kind, cols, speed, size, ttl, grav, up) {
@@ -474,7 +581,7 @@ function buildCard(c) {
   });
   const front = new T.Mesh(new T.PlaneGeometry(Wd, H), fm); front.position.z = 0.006;
   const back = new T.Mesh(new T.PlaneGeometry(Wd, H), new T.MeshBasicMaterial({ map: bt, transparent: true, alphaTest: 0.5 })); back.rotation.y = Math.PI; back.position.z = -0.006;
-  g.add(front, back); g.userData.fm = fm; return g;
+  g.add(front, back); g.userData = { fm, pics: [ft, bt] }; return g;
 }
 
 /* ---------- inventory, tray, album ---------- */
@@ -662,35 +769,33 @@ window.addEventListener('storage', e => {             // another tab of this pag
 });
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
-const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, t: 0, shake: 0, sq: 0, sqv: 0, kick: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
+const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, hits: 0, nb: 1, spots: [], lock: false, next: null, calm: 0, knocks: 0, t: 0, shake: 0, sq: 0, sqv: 0, kick: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
   cardRot: 0, cardPitch: 0, cardV: 0, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: 1, target: null, lastMove: 0, lockKind: null };
 const eggRoot = new T.Group(); scene.add(eggRoot);
 let foilG = null, choc = null, charRoot = null, cardG = null;
-const mouth = $('#mouth'), hintEl = $('#hint'), actBtn = $('#actBtn'), np = $('#namepop');
+const hintEl = $('#hint'), actBtn = $('#actBtn'), np = $('#namepop');
 const rc = new T.Raycaster(), ndc = new T.Vector2();
-const BITES = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 7 };      // bites needed to crack each rarity
-const biteR = (i, n) => (0.52 - 0.03 * (n - 1)) * (0.9 + 0.2 * (n > 1 ? i / (n - 1) : 1));              // more bites means smaller bites
-const biteHint = () => S.nb > 1 ? ' (' + (S.bites + 1) + ' of ' + S.nb + ')' : '';
+const HITS = { common: 1, uncommon: 2, rare: 3, epic: 4, legendary: 5, mythic: 6, special: 7 };      // blows with the hammer until each rarity breaks
 
 function setHint(s) { hintEl.textContent = s || ''; }
 function setGlow(v) { $('#glow').style.setProperty('--g', v); }
 function setSteps() {
   const idle = S.st === 'look' || S.st === 'empty' || S.st === 'wait';
-  const cur = idle ? -1 : ['foil', 'unwrap'].includes(S.st) ? 0 : ['choc', 'chomp', 'burst'].includes(S.st) ? 1 : 2;
+  const cur = idle ? -1 : ['foil', 'unwrap'].includes(S.st) ? 0 : ['choc', 'burst'].includes(S.st) ? 1 : 2;
   [0, 1, 2].forEach(i => { const li = $('#st' + i); li.className = i < cur ? 'done' : ''; if (i === cur) li.setAttribute('aria-current', 'step'); else li.removeAttribute('aria-current');
-    li.style.setProperty('--p', (i === 0 && cur === 0 ? S.peel * 100 : i === 1 && cur === 1 ? S.bites / S.nb * 100 : 0) + '%'); });
+    li.style.setProperty('--p', (i === 0 && cur === 0 ? S.peel * 100 : i === 1 && cur === 1 ? S.hits / S.nb * 100 : 0) + '%'); });
 }
 function syncAct() {
-  const f = S.st === 'foil', w = S.st === 'wait', c = S.st === 'choc' && !S.lock; actBtn.hidden = !(f || w || S.st === 'choc'); actBtn.disabled = !(f || c);
-  actBtn.classList.toggle('timer', w); actBtn.textContent = w ? waitLabel() : f ? 'Peel the foil' : 'Take a bite';
+  const f = S.st === 'foil', w = S.st === 'wait', c = S.st === 'choc'; actBtn.hidden = !(f || w || c); actBtn.disabled = w;
+  actBtn.classList.toggle('timer', w); actBtn.textContent = w ? waitLabel() : f ? 'Peel the foil' : 'Swing the hammer';
 }
 function clearEgg() {
   eggRoot.children.slice().forEach(ch => { eggRoot.remove(ch); ch.traverse(o => { if (o.isMesh && o.geometry && !Object.values(G).includes(o.geometry)) o.geometry.dispose(); }); });
-  foilG = choc = null;
+  foilG = choc = null; CRK.list.length = CRK.shine.length = 0; noHammer();
 }
 function loadEgg(r, preview, nest) {               // nest: the rarity stays hidden until the foil is peeled
   nest = !!nest && !preview; stageEl.classList.toggle('night', r === 'special' && !nest); clearEgg(); const look = !!preview && !TEST, li = preview ? null : lockInfo(nowMs(), r);          // preview eggs can only be looked at unless test mode is on
-  Object.assign(S, { st: look ? 'look' : li ? 'wait' : 'foil', nest, step: 0, rar: r, preview: !!preview, peel: 0, peelT: 0, bites: 0, nb: BITES[r], spots: [], lock: false, anim: null, shake: 0, crk: 0, yaw: 0, yawV: 0 });
+  Object.assign(S, { st: look ? 'look' : li ? 'wait' : 'foil', nest, step: 0, rar: r, preview: !!preview, peel: 0, peelT: 0, hits: 0, nb: HITS[r], spots: [], lock: false, next: null, calm: 0, knocks: 0, anim: null, shake: 0, crk: 0, yaw: 0, yawV: 0 });
   $('#empty').hidden = true; if (!look) { choc = buildChoc(); eggRoot.add(choc); }
   foilG = buildFoil(nest ? 'plain' : r); eggRoot.add(foilG); poseFoil(foilG, 0);
   eggRoot.visible = true; eggRoot.scale.setScalar(1); eggRoot.position.set(0, 0, 0);
@@ -698,7 +803,7 @@ function loadEgg(r, preview, nest) {               // nest: the rarity stays hid
   setHint(look ? 'Just a look. Win or buy this egg to open it.' : li ? (li.kind === 'net' ? netHint : dayHint) : nest ? guideHint() || 'Drag down to peel me!' : 'Drag down to peel the foil'); setSteps(); syncAct(); updateTray();
 }
 function showEmpty() {
-  clearEgg(); Object.assign(S, { st: 'empty', nest: false, step: 0, rar: null, preview: false, peel: 0, peelT: 0, bites: 0, nb: 1, spots: [], lock: false, anim: null });
+  clearEgg(); Object.assign(S, { st: 'empty', nest: false, step: 0, rar: null, preview: false, peel: 0, peelT: 0, hits: 0, nb: 1, spots: [], lock: false, next: null, anim: null });
   stageEl.classList.remove('night'); eggRoot.visible = false; $('#empty').hidden = false; setGlow(0); setHint(''); setSteps(); syncAct(); updateTray();
 }
 
@@ -745,62 +850,93 @@ function stepFly(dt) {
   const a = S.anim; a.t += dt; const k = clamp01(a.t / 0.75), d = foilG.userData;
   d.petals.forEach(p => { p.position.x += p.userData.vx * 2.2 * dt; p.position.z += p.userData.vz * 2.2 * dt; p.position.y -= 2.4 * dt * (0.4 + k); });
   d.mat.opacity = 1 - k; foilG.visible = k < 1;
-  if (k >= 1) { eggRoot.remove(foilG); foilG = null; S.anim = null; S.st = 'choc'; S.lock = false; setHint('Tap the chocolate to take a bite' + biteHint()); setSteps(); syncAct(); updateTray(); }
+  if (k >= 1) { eggRoot.remove(foilG); foilG.traverse(o => { if (o.isMesh) o.geometry.dispose(); }); foilG = null; S.anim = null; S.st = 'choc'; S.lock = false; setHint('Tap the egg to hit it' + (S.nb > 1 ? ' (1 of ' + S.nb + ')' : '')); setSteps(); syncAct(); updateTray(); }
 }
 
-/* ---------- chocolate: each tap is one bite with a chomping mouth ---------- */
-function frontSpot() {             // a spot facing the camera, as far as possible from the earlier bites
+/* ---------- chocolate: each tap is one blow with the hammer ---------- */
+const HM = { ham: null, star: null, on: 0, side: 1, p: new T.Vector3(), q: new T.Quaternion(), a: 1.35, v: 0, bang: 0, nod: 0 };      // on: 0 away, 1 here. p: where the hand is, q: how the swing lies, a: how far it is raised, v: how fast that changes. bang: how long the star where it lands still shines
+function noHammer() { HM.on = HM.bang = 0; if (HM.ham) HM.ham.g.visible = HM.star.visible = false; }
+function readyHammer() {           // built and compiled in a quiet moment after the start, so neither the start nor the first blow has to wait for it
+  if (HM.ham) return; HM.ham = buildHammer(); HM.star = new T.Group(); [[INKC, 0.8], ['#FFC93C', 0.68], ['#FFFFFF', 0.4]].forEach(([c, r], i) => { const m = new T.Mesh(starGeo(9, r, r * 0.55), pmat(c)); m.position.z = i * 0.012; HM.star.add(m); });
+  const tri = new T.BufferGeometry(), a = new T.Float32BufferAttribute(new Array(9).fill(0), 3); ['position', 'normal', 'color'].forEach(k => tri.setAttribute(k, a)); const warm = [CRK.ink, CRK.rim, CRK.light, SHARD].map(m => new T.Mesh(tri, m)).concat(shine('#fff', 1), shine('#fff', 1, true));
+  scene.add(HM.ham.g, HM.star, ...warm); renderer.compile(scene, cam); scene.remove(...warm); tri.dispose(); HM.ham.g.visible = HM.star.visible = false;
+}
+const spotAt = p => { const [u, v] = uvOf(p); return { p, n: new T.Vector3().fromArray(eggN(u, v)) }; };
+function frontSpot() {             // a spot facing the camera, as far as possible from the earlier blows
   eggRoot.updateMatrixWorld(true); let best = null, bd = -1, found = 0;
   for (let i = 0; i < 160 && found < 16; i++) {
-    const u = Math.random(), v = 0.22 + Math.random() * 0.56, p = eggP(u, v), n = eggN(u, v), nw = new T.Vector3(n[0], n[1], n[2]).transformDirection(choc.matrixWorld);
-    if (nw.z < 0.72) continue; found++;
-    const pv = new T.Vector3(p[0], p[1], p[2]); let md = 9; S.spots.forEach(s => { md = Math.min(md, s.distanceTo(pv)); });
-    if (md > bd) { bd = md; best = { p: pv, n: new T.Vector3(n[0], n[1], n[2]) }; }
+    const s = spotAt(new T.Vector3().fromArray(eggP(Math.random(), 0.22 + Math.random() * 0.4))); if (cv1.copy(s.n).transformDirection(choc.matrixWorld).z < 0.72) continue; found++;
+    const md = S.spots.reduce((m, q) => Math.min(m, q.distanceTo(s.p)), 9); if (md > bd) { bd = md; best = s; }
   }
-  if (best) return best;
-  const p = eggP(0.25, 0.5), n = eggN(0.25, 0.5); return { p: new T.Vector3(p[0], p[1], p[2]), n: new T.Vector3(n[0], n[1], n[2]) };
+  return best || spotAt(new T.Vector3().fromArray(eggP(0.25, 0.4)));
 }
-function startBite(cx, cy) {
-  if (S.st !== 'choc' || S.lock) return; AU.unlock(); const rect = canvas.getBoundingClientRect(); let spot;
-  if (cx == null) spot = frontSpot();
-  else {
-    ndc.set((cx - rect.left) / rect.width * 2 - 1, -((cy - rect.top) / rect.height) * 2 + 1); rc.setFromCamera(ndc, cam); eggRoot.updateMatrixWorld(true);
-    const h = rc.intersectObject(choc, false)[0]; if (!h) { setHint('Tap the egg itself to bite it'); return; }
-    spot = { p: choc.worldToLocal(h.point.clone()), n: h.face.normal.clone() };
+const rest = { p: new T.Vector3(), q: new T.Quaternion(), a: 1.35 }, aim = { p: new T.Vector3(), q: new T.Quaternion(), up: new T.Vector3(), uq: new T.Quaternion() }, aimV = [0, 1, 2, 3, 4].map(() => new T.Vector3()), aimM = new T.Matrix4();
+function restPose() {              // beside the egg, raised and ready
+  rest.p.set(HM.side * Math.min(camD * TAN * cam.aspect - 0.42, 1.55), 0.02 + Math.sin(S.t * 2.1 + 1) * 0.035, 0.3); rest.q.setFromAxisAngle(Yax, HM.side > 0 ? 0 : Math.PI);
+}
+function aimAt(spot, side, top) {  // where the hand has to be so that the head lands flat on this spot: from above and a little from the front, so you can see it
+  const [c, n, x, y, z] = aimV; eggRoot.updateMatrixWorld(true); choc.localToWorld(c.copy(spot.p)); n.copy(spot.n).transformDirection(choc.matrixWorld);
+  y.set(n.x * 0.3 + side * 0.1, n.y * 0.6 + 0.62 + Math.min(0, n.y) * 0.3, n.z * 0.6 + 0.25).normalize(); x.set(side, -0.1, 0.25); x.addScaledVector(y, -x.dot(y)).normalize(); z.crossVectors(x, y);
+  aim.q.setFromRotationMatrix(aimM.makeBasis(x, y, z)); aim.p.copy(c).addScaledVector(y, HEAD / 2).addScaledVector(x, ARM);
+  aim.uq.copy(aim.q).slerp(rest.q, 0.6); aim.up.set(aim.p.x - side * 0.42, Math.max(0.3, Math.min(aim.p.y + 0.3, 0.72)), aim.p.z);          // before the blow it stands almost upright, higher and closer to the egg
+  x.set(-Math.cos(top), Math.sin(top), 0).multiplyScalar(ARM).applyQuaternion(aim.uq).add(aim.up); aim.up.x -= side * Math.max(0, side * x.x - ((camD - x.z) * TAN * cam.aspect - 0.55));          // x: where the raised head is. It has to stay in the picture
+}
+const aimUp = u => cv1.copy(aim.p).lerp(aim.up, u);      // u: 1 raised, 0 on the egg
+function startHit(cx, cy) {
+  if (S.st !== 'choc') return; AU.unlock(); if (S.lock) { if (!S.anim.last) S.next = [cx, cy]; return; }          // a quick second tap waits for its turn
+  let spot = null;
+  if (cx != null) { const r = canvas.getBoundingClientRect(); ndc.set((cx - r.left) / r.width * 2 - 1, -((cy - r.top) / r.height) * 2 + 1); rc.setFromCamera(ndc, cam); eggRoot.updateMatrixWorld(true); const h = rc.intersectObject(choc, false)[0]; if (h) spot = spotAt(choc.worldToLocal(h.point.clone())); }
+  if (!spot) spot = frontSpot();                             // the button, or a tap beside the egg
+  const nx = cv1.copy(spot.n).transformDirection(choc.matrixWorld).x, was = HM.side, last = S.hits + 1 >= S.nb; HM.side = nx > 0.3 ? 1 : nx < -0.3 ? -1 : was; restPose();
+  S.lock = true; S.next = null; S.spots.push(spot.p.clone()); S.sqv -= last ? 1.5 : 0.8;          // the egg stretches up, it knows what is coming
+  S.anim = { k: 'hit', t: 0, did: 0, hold: 0, last, spot, up: last ? 0.3 : HM.side === was ? 0.13 : 0.2, top: last ? 1.7 : 1.35, swap: HM.side !== was, seed: Math.random() * 6, p: HM.p.clone(), q: HM.q.clone(), a: HM.a };
+}
+const CHOC = ['#5A2E1A', '#7B4528', '#9A5E36', '#3E1F10'], HIT_WORDS = ['Bonk!', 'Crack!', 'Bam!', 'Whack!', 'Krrk!'], DOWN = 0.085;      // DOWN: seconds from the top of the swing to the egg
+function hitWord(s, big, wp) {     // a comic word next to the hammer, one at a time
+  stageEl.querySelectorAll('.hit-word').forEach(e => e.remove()); const e = document.createElement('b'), p = wp.clone().project(cam); e.className = 'hit-word' + (big ? ' big' : ''); e.textContent = s; e.setAttribute('aria-hidden', 'true'); e.style.left = Math.max(22, Math.min(78, 50 + p.x * 50 - HM.side * 14)) + '%'; e.style.top = Math.max(24, 50 - p.y * 50) + '%'; e.style.setProperty('--r', (Math.random() * 16 - 8).toFixed(1) + 'deg'); stageEl.append(e); setTimeout(() => e.remove(), 800);
+}
+function stepHit(dt) {
+  const a = S.anim; if (a.did < 2 || a.hold > 0) aimAt(a.spot, HM.side, a.top); if (a.hold > 0) { a.hold -= dt; HM.p.copy(aim.p); HM.q.copy(aim.q); return; } a.t += dt; const t = a.t;      // hold: everything stops for a blink when the hammer lands
+  if (t < a.up) { const k = easeIO(t / a.up); HM.p.lerpVectors(a.p, aimUp(1), k); if (a.swap) HM.p.z += Math.sin(k * Math.PI) * 0.9; HM.q.copy(a.q).slerp(aim.uq, k); HM.a = a.a + (a.top - a.a) * k; HM.v = 0; return; }      // up it goes, and round to the other side if it has to
+  if (a.did === 0) { a.did = 1; AU.swing(a.last); }
+  if (t < a.up + DOWN) { const k = (t - a.up) / DOWN, u = 1 - k * k * k; HM.p.copy(aimUp(u)); HM.q.copy(aim.q).slerp(aim.uq, u); HM.a = a.top * u; return; }
+  if (a.did === 1) { a.did = 2; blow(a); return; }
+  if (a.last) { S.st = 'burst'; S.anim = { k: 'burst', t: 0, spot: a.spot, bits: null }; S.lock = false; setHint(''); setSteps(); syncAct(); return; }
+  if (t > a.up + DOWN + 0.12) { const n = S.next; S.anim = null; S.lock = false; S.calm = 0; setHint(S.hits === S.nb - 1 ? 'Something moved! One more!' : 'Again! (' + (S.hits + 1) + ' of ' + S.nb + ')'); if (n) startHit(n[0], n[1]); }
+}
+function blow(a) {                 // the hammer lands: a dent, cracks that run off, chips, and the egg ducks
+  const k = (S.hits + 1) / S.nb, R = RAR[RI[S.rar]]; HM.a = 0; HM.v = a.last ? 17 : 12; HM.bang = 0.13; a.hold = RM ? 0 : a.last ? 0.1 : 0.05;
+  AU.bonk(k); buzz(a.last ? [45, 25, 70] : 26); S.shake = 1; S.sqv += a.last ? 7.5 : 5.4; S.kick = HM.side * (a.last ? 0.2 : 0.12);
+  carve(choc, a.spot.p, a.spot.n, 0.38 + Math.random() * 0.06, 0.13, a.seed); crackAt(a.spot, k); layCracks();
+  const wp = choc.localToWorld(a.spot.p.clone()); HM.spot = a.spot; wp.z += 0.1; burstAt(wp, RM ? 6 : a.last ? 30 : 18, 'box', CHOC, 2.7, 0.08, 1.0, 7, 1.0); if (!RM) burstAt(wp, 6, 'tet', CHOC, 1.8, 0.16, 0.6, 5, 0.8);
+  burstAt(wp, RM ? 3 : 6 + Math.round(k * 12), 'oct', [R.glow, '#fff', '#FFC93C'], 2.6, 0.06, 0.8, 3, 0.8); hitWord(a.last ? 'SMASH!' : HIT_WORDS[S.hits % HIT_WORDS.length], a.last, wp); S.hits++; setGlow(Math.min(0.9, k * 0.9)); setSteps();
+}
+function stepHammer(dt) {          // between two blows it swings back to its place and waits there
+  const here = S.st === 'choc', a = S.anim, busy = a && a.k === 'hit' && (a.did < 2 || a.hold > 0); if (!here && HM.on <= 0) return;
+  restPose(); if (HM.on <= 0) { readyHammer(); HM.p.copy(rest.p); HM.q.copy(rest.q); HM.a = rest.a - 0.9; HM.v = 0; HM.nod = 0; HM.ham.bands.forEach(b => { b.material = toon(FOILS[S.rar].t || FOILS[S.rar].b); }); }
+  HM.on = here ? Math.min(1, HM.on + dt / 0.3) : HM.on - dt / 0.22;
+  if (busy) HM.nod = 0; else {
+    HM.nod += dt; const n = HM.nod % 2.6, inv = here && !RM && HM.nod > 1.6 && n < 0.5 ? Math.sin(n / 0.5 * Math.PI * 2) * 0.16 : 0, to = here ? rest.a + inv : 2.2, e = 1 - Math.exp(-dt * 11);          // now and then it waves at the egg: tap me
+    HM.p.lerp(rest.p, e); HM.q.slerp(rest.q, e); const h = dt / 2; for (let i = 0; i < 2; i++) { HM.v += (-150 * (HM.a - to) - 15 * HM.v) * h; HM.a += HM.v * h; }
   }
-  S.lock = true; S.spots.push(spot.p.clone()); syncAct();
-  const R = biteR(S.bites, S.nb), wp = choc.localToWorld(spot.p.clone()).project(cam), pxu = VH / (2 * camD * TAN);
-  mouth.style.left = (wp.x * 0.5 + 0.5) * rect.width + 'px'; mouth.style.top = (-wp.y * 0.5 + 0.5) * rect.height + 'px'; mouth.style.width = Math.max(104, R * 3.1 * pxu) + 'px';
-  mouth.hidden = false; setHint('Nom nom nom'); S.anim = { k: 'chomp', t: 0, did: 0, hold: 0, last: S.bites + 1 >= S.nb, spot, R, seed: Math.random() * 6, side: wp.x > 0 ? -1 : 1 }; S.sqv -= 1.6;      // the egg stretches up, it knows what is coming
+  const g = HM.ham.g; g.visible = HM.on > 0; g.position.copy(HM.p); g.quaternion.copy(HM.q); HM.ham.arm.rotation.z = -HM.a; g.scale.setScalar(Math.max(0.01, here ? backOut(HM.on) : HM.on));
 }
-const CHOC = ['#5A2E1A', '#7B4528', '#9A5E36', '#3E1F10'], BITE_WORDS = ['Crunch!', 'Snap!', 'Chomp!', 'Krrk!', 'Yum!'];
-function biteWord(s, big) {        // a comic word next to the mouth
-  const e = document.createElement('b'); e.className = 'bite-word' + (big ? ' big' : ''); e.textContent = s; e.setAttribute('aria-hidden', 'true'); e.style.left = mouth.style.left; e.style.top = mouth.style.top; e.style.setProperty('--r', (Math.random() * 16 - 8).toFixed(1) + 'deg'); mouth.parentElement.append(e); setTimeout(() => e.remove(), 800);
+function stepBang(dt) {            // the star where the hammer lands, there for a blink
+  if (HM.bang <= 0) return;
+  HM.bang -= dt; const g = HM.star, k = 1 - clamp01(HM.bang / 0.13); g.visible = HM.bang > 0; if (choc) choc.localToWorld(g.position.copy(HM.spot.p)); g.position.addScaledVector(cv1.copy(cam.position).sub(g.position).normalize(), 0.3); g.quaternion.copy(cam.quaternion); g.rotateZ(S.hits * 1.3); g.scale.setScalar(0.65 + 0.5 * Math.sqrt(k));
 }
-const CHEWS = [0.45, 0.64, 0.83];
-function stepChomp(dt) {
-  const a = S.anim; if (a.hold > 0) { a.hold -= dt; return; } a.t += dt; const t = a.t; let j = 0, sc = 1, rot = 0;      // hold: everything stops for a blink when the teeth hit
-  if (t < 0.17) { sc = backOut(t / 0.17); j = 1.3 * sm(0, 0.15, t); } else if (t < 0.27) { const k = (t - 0.17) / 0.1; j = 1.3 * (1 - k * k * k); }
-  else if (t < 0.98) { const k = (t - 0.27) / 0.19; j = (0.42 - t * 0.2) * Math.abs(Math.sin(k * Math.PI)); rot = Math.sin(k * Math.PI) * 5 * (RM ? 0.2 : 1); sc = 1 + 0.05 * Math.sin(k * Math.PI * 2); }
-  else { const k = clamp01((t - 0.98) / 0.3); sc = k < 0.35 ? 1 + 0.16 * Math.sin(k / 0.35 * Math.PI) : Math.max(0, 1 - (k - 0.35) / 0.65); }
-  mouth.style.setProperty('--j', j.toFixed(3)); mouth.style.setProperty('--ms', sc.toFixed(3)); mouth.style.setProperty('--mr', rot.toFixed(2) + 'deg');
-  if (a.did === 0 && t >= 0.27) {           // the jaws meet: chocolate snaps, a chunk is gone
-    a.did = 1; a.hold = RM ? 0 : a.last ? 0.11 : 0.06; AU.crunch(a.last); buzz(a.last ? [40, 30, 60] : [28, 20, 12]); S.shake = 1; S.sqv += a.last ? 7.5 : 5; S.kick = a.side * (a.last ? 0.2 : 0.13); carve(choc, a.spot.p, a.spot.n, a.R, a.R * 0.55, a.seed);
-    const wp = choc.localToWorld(a.spot.p.clone()); burstAt(wp, RM ? 6 : a.last ? 34 : 20, 'box', CHOC, 2.6, 0.08, 1.0, 7, 1.0); if (!RM) burstAt(wp, 5, 'box', CHOC, 1.5, 0.2, 0.55, 4, 0.8);
-    if (a.last) burstAt(wp, RM ? 5 : 22, 'oct', ['#FFE27A', '#FFC93C', '#fff'], 3, 0.07, 0.9, 3, 0.8);
-    biteWord(a.last ? 'CRACK!' : BITE_WORDS[S.bites % BITE_WORDS.length], a.last); S.bites++; setGlow(Math.min(0.9, S.bites / S.nb * 0.9)); setSteps();
+function stepBurst(dt) {           // light breaks out of every crack, then the shell flies apart and somebody is there
+  const a = S.anim; a.t += dt; const k = clamp01(a.t / 0.16);
+  if (!a.bits) {
+    const col = cGlow.set(RAR[RI[S.rar]].glow).lerp(cWhite, 0.6).getHex(); a.bits = shatter(a.spot.p); a.bits.forEach(b => eggRoot.add(b.m)); a.marks = new T.Group(); choc.children.slice(1).forEach(m => a.marks.add(m)); choc.visible = false;          // the cracks stay on the pieces until they fly
+    a.core = new T.Mesh(G.s, new T.MeshBasicMaterial({ color: col })); a.core.scale.set(0.66, 0.98, 0.66); a.light = shine(col, 2.4); a.light.add(shine('#fff', 0.6)); a.light.visible = false; eggRoot.add(a.marks, a.core, a.light);
   }
-  CHEWS.forEach((m, i) => { if (a.did === i + 1 && t >= m) { a.did++; AU.munch(i); buzz(6); S.sqv += 0.7; const wp = choc.localToWorld(a.spot.p.clone()); wp.z += 0.35; burstAt(wp, RM ? 1 : 4, 'box', CHOC, 0.7, 0.05, 0.7, 7, 0.2); } });
-  if (a.did === 4 && t >= 1.0) { a.did++; AU.gulp(); }
-  if (t >= 1.28) { mouth.hidden = true; mouth.style.setProperty('--mr', '0deg'); S.anim = null; S.lock = false;
-    if (S.bites >= S.nb) { S.st = 'burst'; S.anim = { k: 'burst', t: 0, did: 0 }; setHint('Something is moving inside'); }
-    else { S.st = 'choc'; setHint('Tap again for the next bite' + biteHint()); }
-    setSteps(); syncAct(); }
-}
-function stepBurst(dt) {
-  const a = S.anim; a.t += dt; const k = clamp01(a.t / 0.95); S.shake = Math.max(S.shake, k * (RM ? 0.3 : 1)); setGlow(0.9 + k * 0.1);
-  if (a.t > 0.1 && Math.floor(a.t * 12) !== a.did) { a.did = Math.floor(a.t * 12); AU.shake(k); S.sqv += (a.did % 2 ? 1 : -1) * (0.8 + k * 2.2); if (!RM && a.did % 3 === 0) burstAt(new T.Vector3(0, 0.1, 0.6), 4, 'oct', ['#FFE27A', '#fff'], 2, 0.05, 0.6, 2, 1); }
-  if (a.t >= 0.95) { S.anim = null; reveal(); }
+  if (!a.gone) { const f = 1.01 + 0.06 * k; a.bits.forEach(b => b.m.position.copy(b.c).multiplyScalar(f)); a.marks.scale.setScalar(f + 0.004); S.shake = 1; setGlow(0.9 + k * 0.1); }
+  if (!a.gone && k >= 1) {
+    a.gone = true; a.marks.visible = a.core.visible = false; a.light.visible = true; AU.smash(); buzz([20, 20, 40]); const at = new T.Vector3(); let left = a.bits.length; const end = () => { if (!--left) a.bits.forEach(b => b.g.dispose()); };          // they share their points, so they are thrown away together
+    a.bits.forEach(b => { scene.attach(b.m); const v = b.m.getWorldPosition(at).clone().normalize().multiplyScalar(RM ? 1.2 : 3.4 + Math.random() * 2.2); if (v.z > 0) { v.x += (v.x < 0 ? -1 : 1) * (RM ? 0.8 : 1.9); v.z *= 0.6; } v.y += RM ? 0.4 : 1.8; const r = () => (Math.random() - 0.5) * (RM ? 2 : 9); parts.push({ m: b.m, v, size: 1, ttl: 1.2 + Math.random() * 0.5, t: 0, g: 9, spin: [r(), r(), r()], end }); });
+  }
+  if (a.gone) { const f = clamp01((a.t - 0.16) / 0.2); a.light.scale.setScalar(2.6 + 3.4 * Math.sqrt(f)); if (f >= 1) { S.anim = null; reveal(); } }
 }
 
 /* ---------- the reveal pops up full screen: character, name for 2s, then the spinning card ---------- */
@@ -810,7 +946,7 @@ function reveal(view) {                         // view: a character from the al
   S.ch = c; S.isNew = got ? got.fresh : !FOUND[c.id]; S.gotCrumbs = got ? got.crumbs : 0; S.st = 'reveal'; S.rt = 0; S.cardOn = false; S.nameOut = false;
   S.view = !!view; stageEl.classList.toggle('night', c.r === 'special'); stageEl.style.setProperty('--glow', RAR[ri].glow);
   Object.assign(S, { cardRot: 0, cardPitch: 0, cardV: RM ? 0 : 0.9, cardHeld: false, cardIdle: 9, cardK: 1, cardSw: RM ? 0 : 1, target: null });
-  eggRoot.visible = false; $('#flash').classList.remove('on'); void $('#flash').offsetWidth; $('#flash').classList.add('on');
+  eggRoot.visible = false; noHammer(); $('#flash').classList.remove('on'); void $('#flash').offsetWidth; $('#flash').classList.add('on');
   const base = new T.Vector3(0, 0.3, 0); burstAt(base, RM ? 10 : 26, 'box', ['#5A2E1A', '#7B4528', '#9A5E36'], 4.2, 0.13, 1.3, 8, 1.6);
   burstAt(base, Math.round(RAR[ri].sparks * (RM ? 0.4 : 1)), 'oct', [RAR[ri].glow, '#fff', '#FFC93C', RAR[ri].hex], 5.5, 0.1, 1.5, 3, 1.2);
   charRoot = buildChar(c); charRoot.position.y = PED_TOP + 0.02; charRoot.scale.setScalar(0.01); scene.add(charRoot); S.cyaw = 0; S.cyawV = 0;
@@ -822,7 +958,7 @@ function reveal(view) {                         // view: a character from the al
   $('#closeBtn').hidden = false; $('#revealBar').hidden = true; setHint(''); setGlow(1); setSteps(); syncAct(); AU.pop(); AU.reveal(ri); setTimeout(() => AU.ding(), 140); buzz([30, 40, 60]); setTimeout(() => $('#closeBtn').focus({ preventScroll: true }), 60);
 }
 function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = !(S.view && c && FOUND[c.id]); $('#dressBtn').hidden = b.hidden || !isOpen('clothes'); if (!c) return; if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
-function dropModels() { [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null; }
+function dropModels() { if (cardG) cardG.userData.pics.forEach(t => t.dispose()); [charRoot, cardG].forEach(o => { if (o) { scene.remove(o); o.traverse(m => { if (m.isMesh && m.geometry && !Object.values(G).includes(m.geometry)) m.geometry.dispose(); }); } }); charRoot = cardG = null; }
 function redress() {                                  // the character on show got a new level: same place, new outfit and card
   if (S.st !== 'reveal') return; dropModels(); charRoot = buildChar(S.ch); charRoot.position.y = PED_TOP + 0.02; scene.add(charRoot); cardG = buildCard(boost(S.ch)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG); syncLv();
 }
@@ -894,7 +1030,7 @@ function roomSync() {                                 // who works, and up to th
 }
 function stageMode() {
   const on = cafeOn(); if (stageEl.classList.contains('cafe') === on) return; stageEl.classList.toggle('cafe', on); $('#cafeHud').hidden = !on; $('#bubble').hidden = true; bubId = null;
-  canvas.setAttribute('aria-label', on ? 'Your café. Tap a character to say hello.' : 'Egg. Drag down to peel the foil, tap to bite the chocolate.'); if (on) roomSync();
+  canvas.setAttribute('aria-label', on ? 'Your café. Tap a character to say hello.' : 'Egg. Drag down to peel the foil, tap to hit it with the hammer.'); if (on) roomSync();
 }
 function say3d(id, line, secs) { ROOM.hop(id); bubId = id; bubT = secs || 3.2; const b = $('#bubble'); b.innerHTML = '<b></b><span></span>'; b.firstChild.textContent = CH[id].name; b.lastChild.textContent = line || CH[id].lore; b.hidden = false; AU.pop(); buzz(12); }
 function chat(id) {                                   // the usual line, a hint about a best friend, or a word to the friend who is here
@@ -1339,7 +1475,7 @@ if ('serviceWorker' in navigator && location.protocol.startsWith('http')) naviga
 /* ---------- input ---------- */
 ['pointerup', 'touchend', 'click', 'keydown'].forEach(k => document.addEventListener(k, () => AU.unlock(), { capture: true, passive: true }));      // phones only allow sound once a finger is lifted
 document.addEventListener('visibilitychange', () => { if (document.hidden) AU.rest(); else if (AU.ok()) AU.unlock(); });      // silent in the background
-function onTap(x, y) { if (cafeOn()) cafeTap(x, y); else if (S.st === 'foil') pushPeel(0.1); else if (S.st === 'choc') startBite(x, y); else if (S.st === 'wait') pokeLocked(); }
+function onTap(x, y) { if (cafeOn()) cafeTap(x, y); else if (S.st === 'foil') pushPeel(0.1); else if (S.st === 'choc') startHit(x, y); else if (S.st === 'wait') pokeLocked(); }
 canvas.addEventListener('pointerdown', e => { AU.unlock(); S.drag = { x: e.clientX, y: e.clientY, moved: 0, t: performance.now() }; if (S.st === 'reveal') holdStart(e.clientX, e.clientY); try { canvas.setPointerCapture(e.pointerId); } catch (_) {} });
 canvas.addEventListener('pointermove', e => { const d = S.drag; if (!d) return; const dx = e.clientX - d.x, dy = e.clientY - d.y; d.x = e.clientX; d.y = e.clientY; d.moved += Math.abs(dx) + Math.abs(dy); if (!cafeOn()) onDrag(dx, dy); });
 const endDrag = (e, tap) => { holdEnd(); const d = S.drag; S.drag = null; if (d && tap && d.moved < 10 && performance.now() - d.t < 450) onTap(e.clientX, e.clientY); };
@@ -1351,7 +1487,7 @@ document.addEventListener('keydown', e => {
   if (e.key === 'Escape') { closeReveal(); return; }
   const a = ARROWS[e.key]; if (a && S.cardOn) { e.preventDefault(); nudgeCard(a[0], a[1]); }
 });
-actBtn.addEventListener('click', () => { AU.unlock(); if (S.st === 'foil') pushPeel(0.14); else if (S.st === 'choc') startBite(null); });
+actBtn.addEventListener('click', () => { AU.unlock(); if (S.st === 'foil') pushPeel(0.14); else if (S.st === 'choc') startHit(null); });
 $('#closeBtn').addEventListener('click', closeReveal);
 function showSound() { const b = $('#soundBtn'); b.setAttribute('aria-pressed', String(AU.on)); b.title = AU.on ? 'Sound on' : 'Sound off'; $('#sndOn').toggleAttribute('hidden', !AU.on); $('#sndOff').toggleAttribute('hidden', AU.on); }
 $('#soundBtn').addEventListener('click', e => { AU.unlock(); AU.setOn(!AU.on); showSound(); lsSet(SOUND_KEY, AU.on ? '1' : '0'); });
@@ -1407,16 +1543,18 @@ function tick(now) {
       stepFoil(); if (S.peelT >= 1 && S.peel > 0.985) finishPeel();
     }
     S.crk *= Math.pow(0.02, dt); if (S.st === 'foil') AU.crinkle(S.crk > 0.03 ? S.crk : 0);
+    if (S.st === 'choc' && !S.anim && S.hits && S.hits === S.nb - 1 && (S.calm += dt) > 1.15) { S.calm = 0; S.shake = Math.max(S.shake, 0.5); S.sqv += RM ? 0.3 : 1.5; if (S.knocks++ < 5) AU.shake(0.3); }      // somebody inside cannot wait for the last blow
     S.shake *= Math.pow(0.03, dt); S.yaw += S.yawV * dt; S.yawV *= Math.pow(0.05, dt);
     const sk = S.shake * (RM ? 0.3 : 1), h = dt / 2; for (let i = 0; i < 2; i++) { S.sqv += (-260 * S.sq - 13 * S.sqv) * h; S.sq += S.sqv * h; } S.kick *= Math.pow(0.004, dt); const sq = Math.max(-0.16, Math.min(0.24, S.sq)) * (RM ? 0.25 : 1);      // sq: how squashed the egg is, it springs back like jelly
     eggRoot.scale.set(1 + sq * 0.55, 1 - sq, 1 + sq * 0.55);
     eggRoot.rotation.set(Math.sin(S.t * 1.3 + 1) * 0.02, S.yaw + Math.sin(S.t * 0.6) * 0.22, Math.sin(S.t * 1.7) * 0.035 + Math.sin(S.t * 46) * sk * 0.06 + S.kick * (RM ? 0.3 : 1));
     eggRoot.position.y = Math.sin(S.t * 2.1) * 0.03 + Math.sin(S.t * 53) * sk * 0.02 - sq * 0.9; eggRoot.position.z = -Math.max(0, sq) * 0.9;
   }
-  if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'chomp') stepChomp(dt); else if (k === 'burst') stepBurst(dt); }
+  if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'hit') stepHit(dt); else if (k === 'burst') stepBurst(dt); }
+  stepHammer(dt); stepBang(dt); stepCracks(dt);
   if (S.st === 'reveal') stepReveal(dt);
   stepParts(dt); stageMode(); if (FITTING) stepRoom(dt); else if (stageEl.clientWidth) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }
-  if (first && STORE.booted) { first = false; $('#loading').hidden = true; }
+  if (first && STORE.booted) { first = false; $('#loading').hidden = true; (window.requestIdleCallback || (f => setTimeout(f, 900)))(readyHammer); }
   requestAnimationFrame(tick);
 }
 if (window.ResizeObserver) new ResizeObserver(fit).observe(stageEl);
@@ -1427,5 +1565,5 @@ buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderSh
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
 bootProgress().catch(() => { put(RU.newGame(nowMs())); if (STORE.uid) STORE.rev = 0; STORE.booted = true; }).then(() => { RU.arrive(D, nowMs()); startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.pals.start(); NET.welcome(guideOn() && !Object.keys(FOUND).length).then(() => { setTimeout(NET.askKeep, 1500); }); });      // one question at a time: first the ID, then the storage
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { NET, RU, D, act, cheat, remote, adoptPending, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, C, INV, FOUND, sharePic, collect, setJob, bestTeam, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, startNext, loadEgg, finishGame, afterChange, setTab, shot, lockInfo, now: nowMs, peel: p => { S.peelT = p; }, bite: () => startBite(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { NET, RU, D, act, cheat, remote, adoptPending, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, C, INV, FOUND, sharePic, collect, setJob, bestTeam, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, startNext, loadEgg, finishGame, afterChange, setTab, shot, lockInfo, now: nowMs, peel: p => { S.peelT = p; }, hit: () => startHit(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
