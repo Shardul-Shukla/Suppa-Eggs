@@ -103,12 +103,8 @@ button { font: inherit; color: inherit; }
 .stage.popup .hint { left: max(14px, env(safe-area-inset-left, 0px)); transform: none; bottom: auto; top: max(14px, calc(env(safe-area-inset-top, 0px) + 8px)); max-width: calc(100% - 150px); text-align: left; }
 #actions { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; }
 
-.mouth { position: absolute; width: 180px; aspect-ratio: 470 / 300; pointer-events: none; transform: translate(-50%, -50%) rotate(var(--mr, 0deg)) scale(var(--ms, 1)); }
-.bite-word { position: absolute; z-index: 3; pointer-events: none; font-family: var(--font-display); font-weight: 400; font-size: 2.1rem; line-height: 1; color: #FFF6E6; -webkit-text-stroke: 7px #3A1C12; paint-order: stroke fill; transform: translate(-50%, -190%) rotate(var(--r)); animation: biteword .8s ease-out both; } .bite-word.big { font-size: 3.2rem; color: #FFC93C; }
-@keyframes biteword { 0% { opacity: 0; transform: translate(-50%, -110%) rotate(var(--r)) scale(.3); } 22% { opacity: 1; transform: translate(-50%, -200%) rotate(var(--r)) scale(1.2); } 40%, 70% { opacity: 1; transform: translate(-50%, -190%) rotate(var(--r)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -250%) rotate(var(--r)) scale(.95); } }
-.mouth svg { width: 100%; height: 100%; overflow: visible; display: block; }
-.mouth #jawTop { transform: translateY(calc(var(--j, 0) * -62px)); }
-.mouth #jawBot { transform: translateY(calc(var(--j, 0) * 62px)); }
+.hit-word { position: absolute; z-index: 3; pointer-events: none; font-family: var(--font-display); font-weight: 400; font-size: 2.1rem; line-height: 1; color: #FFF6E6; -webkit-text-stroke: 7px #3A1C12; paint-order: stroke fill; transform: translate(-50%, -190%) rotate(var(--r)); animation: hitword .8s ease-out both; } .hit-word.big { font-size: 3.2rem; color: #FFC93C; }
+@keyframes hitword { 0% { opacity: 0; transform: translate(-50%, -110%) rotate(var(--r)) scale(.3); } 22% { opacity: 1; transform: translate(-50%, -200%) rotate(var(--r)) scale(1.2); } 40%, 70% { opacity: 1; transform: translate(-50%, -190%) rotate(var(--r)) scale(1); } 100% { opacity: 0; transform: translate(-50%, -250%) rotate(var(--r)) scale(.95); } }
 
 .namepop { position: absolute; left: 0; right: 0; top: max(14%, calc(env(safe-area-inset-top, 0px) + 56px)); display: grid; justify-items: center; gap: 8px; text-align: center; pointer-events: none; padding-inline: 16px; }
 .namepop h2 { font-size: clamp(3rem, 15vw, 6rem); line-height: 1; color: #fff; -webkit-text-stroke: 9px #3A1C12; paint-order: stroke fill; text-shadow: 0 7px 0 #3A1C12; animation: namepop .55s cubic-bezier(.2,1.4,.4,1) both; }
@@ -190,7 +186,7 @@ button { font: inherit; color: inherit; }
 #clkPlay, #playGo, #duelBtn, #guestBtn, #giftBtn, #bestBtn, #oddsBtn { justify-self: start; }
 
 /* ---------- the café ---------- */
-.stage.cafe .steps, .stage.cafe .hint, .stage.cafe #actions, .stage.cafe .empty, .stage.cafe .mouth, .stage.cafe .glow { display: none; }
+.stage.cafe .steps, .stage.cafe .hint, .stage.cafe #actions, .stage.cafe .empty, .stage.cafe .glow { display: none; }
 .stage.cafe #gl { cursor: pointer; touch-action: pan-y; }
 #cafeHud { position: absolute; left: 0; right: 0; bottom: 16px; display: flex; justify-content: center; pointer-events: none; } #cafeHud .btn { pointer-events: auto; }
 .bubble { position: absolute; transform: translate(-50%, -100%); width: max-content; max-width: min(220px, 70%); display: grid; gap: 2px; background: var(--surface); color: #3A1C12; border: 3px solid #3A1C12; border-radius: 16px; padding: 7px 12px; box-shadow: 0 4px 0 #3A1C12; pointer-events: none; font-size: .88rem; font-weight: 600; line-height: 1.3; }
@@ -383,7 +379,7 @@ button.du-card { cursor: pointer; } button.du-card[disabled] { cursor: default; 
   .alb-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .g-card { font-size: 1.3rem; }
 }
-@media (prefers-reduced-motion: reduce) { .guide, .stage.lit::after, .ou-face.in, .ou-face.happy { animation: none; } .wobble, .lv-pic.pop, .du-card.deal, .du-cheer, .du-team.hop img, .du-boom.go { animation: none !important; } .bite-word { animation: none; } .toast { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .guide, .stage.lit::after, .ou-face.in, .ou-face.happy { animation: none; } .wobble, .lv-pic.pop, .du-card.deal, .du-cheer, .du-team.hop img, .du-boom.go { animation: none !important; } .hit-word { animation: none; } .toast { transition: none; } }
 
 /* clothes */
 .reveal-btns .btn { white-space: nowrap; } @media (max-width: 480px) { .reveal-btns { gap: 7px; } .reveal-btns .btn { padding: 9px 12px; } #lvBtn { gap: 7px; } }
