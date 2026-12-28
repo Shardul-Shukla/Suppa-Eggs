@@ -2,24 +2,28 @@
    A game that is open and in use tells the server so now and then (the "beat"), and hears what is new in the same answer.
    g: everything this needs from game.js. n: the same from online.js, which makes this. */
 (() => { 'use strict';
-const SPOT = 'supeggs.pals', KNOWN = 'supeggs.known', IDLE = 240000;              // IDLE: after four minutes without a touch the player counts as away
+const SPOT = 'supeggs.pals', KNOWN = 'supeggs.known', IDLE = 240000, HERE = 120000, FULL = 600000;          // IDLE: after four minutes without a touch the player counts as away. HERE: how often an open game says that it still is, see ONLINE in api/index.py. FULL: how often everything is asked for when nothing seems new
 const QUICK = ['Hi!', 'Want to duel?', 'Good game!', 'One more?', 'Not now, sorry', 'Look at my new egg!', 'Bye!'];
 
 SUP.makeFriends = (g, n) => {
   const { openDlg, onDlg, dlg, AU, toast } = g, { call, esc, busy, fail, bell } = n, q = s => dlg.querySelector(s), $ = s => document.querySelector(s), el = $('#pals');
-  let news = { on: [], asks: 0, new: [], duels: [] }, whose = '', timer = 0, asking = false, again = false, touched = Date.now(), talked = 0, started = false, shown = '', no = new Set(), crowd = 1, waits = 0, ear = '', seen, full = 0, hot = 0, want = false;          // shown: the invitation that already had its pop-up, no: rooms this player said no to, crowd: friends and requests sent, ear and seen: the pass for the tiny check and the last mark it gave, full: when everything was asked for, hot: just logged in, listen closely until then
+  let news = { on: [], asks: 0, new: [], duels: [] }, whose = '', timer = 0, asking = false, again = false, touched = Date.now(), talked = 0, started = false, shown = '', no = new Set(), crowd = 1, waits = 0, ear = '', pass = '', seen, full = 0, hot = 0, sign = 0, rest = 0, left = 0, want = false;          // shown: the invitation that already had its pop-up, no: rooms this player said no to, crowd: friends and requests sent, ear and seen: the pass for the tiny check and the last mark it gave, pass: the one that names my friends, full: when everything was asked for, hot: just logged in, listen closely until then, sign: when friends last heard that I am here, rest: the server asked for a break this long, left: when the game went out of sight
   let known = { id: '', nicks: {}, seen: [] };              // my names for friends, and the last players I looked up. Kept on the phone so they are there at once
   const remember = () => { known.id = whose; g.lsSet(KNOWN, JSON.stringify(known)); }, named = p => known.nicks[p.id] || p.name;
   const count = () => news.asks + news.new.reduce((a, x) => a + x.n, 0) + news.duels.length, open = () => { const l = q('#chLog'); return l && dlg.open ? l.dataset.id : ''; };          // open: the friend whose chat is on the screen
 
   /* ---------- the bubble ---------- */
   function paint() {
-    const m = n.me(); if (whose !== (m ? m.id : '')) { whose = m ? m.id : ''; typed = ''; hits.clear(); all.clear(); try { known = JSON.parse(g.lsGet(KNOWN)); } catch (_) { known = null; } if (!known || known.id !== whose || !known.nicks || !Array.isArray(known.seen)) known = { id: whose, nicks: {}, seen: [] }; crowd = 1; waits = 0; ear = ''; seen = undefined; full = 0; if (started && m) hot = Date.now() + 90000; news = { on: [], asks: m ? m.asks : 0, new: [], duels: [] }; if (started && m) beat(); }
+    const m = n.me(); if (whose !== (m ? m.id : '')) { whose = m ? m.id : ''; typed = ''; hits.clear(); all.clear(); try { known = JSON.parse(g.lsGet(KNOWN)); } catch (_) { known = null; } if (!known || known.id !== whose || !known.nicks || !Array.isArray(known.seen)) known = { id: whose, nicks: {}, seen: [] }; crowd = 1; waits = 0; ear = pass = ''; seen = undefined; full = sign = rest = 0; if (started && m) hot = Date.now() + 90000; news = { on: [], asks: m ? m.asks : 0, new: [], duels: [] }; if (started && m) beat(); }
     const c = count(), on = news.on.length, a = $('#palsNew'), b = $('#palsOn'); a.hidden = !c; a.textContent = c > 99 ? '99+' : c; b.hidden = !on; b.textContent = on;
-    el.setAttribute('aria-label', 'Friends' + (on ? ', ' + on + ' online' : '') + (c ? ', ' + c + ' new' : ''));
+    el.setAttribute('aria-label', 'Friends' + (on ? ', ' + on + ' online' : '') + (c ? ', ' + c + ' new' : '')); place();
   }
-  function put(p) { el.classList.toggle('left', !!p.left); el.style.top = 'clamp(84px, ' + (p.y * 100).toFixed(1) + 'dvh, calc(100dvh - 158px - env(safe-area-inset-bottom, 0px)))'; el.style.bottom = 'auto'; }
-  try { const p = JSON.parse(g.lsGet(SPOT)); if (p && p.y >= 0 && p.y <= 1) put(p); } catch (_) {}
+  let spot = null; const place = () => { if (spot && !hold) put(spot); }; function put(p) {                     // spot: where the player dropped it. It never lies on the wheel and the clipboard, it goes above or below them
+    spot = p; el.classList.toggle('left', !!p.left); el.style.top = 'clamp(84px, ' + (p.y * 100).toFixed(1) + 'dvh, calc(100dvh - 158px - env(safe-area-inset-bottom, 0px)))'; el.style.bottom = 'auto';
+    const a = el.getBoundingClientRect(), b = $('.fabs').getBoundingClientRect(), up = b.top - a.height - 20, down = b.bottom + 10; if (!a.width || !b.width || a.left >= b.right || a.right <= b.left || a.top >= down || a.top <= up) return;          // 20: the wheel hops, and its red number stands out at the top
+    el.style.top = (up >= 84 && (a.top + a.bottom < b.top + b.bottom || down + a.height > innerHeight - 80) ? up : down) + 'px';
+  }
+  try { const p = JSON.parse(g.lsGet(SPOT)); if (p && p.y >= 0 && p.y <= 1) put(p); } catch (_) {} window.addEventListener('resize', place);
   let hold = null, dragged = false;
   el.addEventListener('pointerdown', e => { if (e.button) return; const r = el.getBoundingClientRect(); hold = { x: e.clientX, y: e.clientY, dx: e.clientX - r.left, dy: e.clientY - r.top }; dragged = false; });
   window.addEventListener('pointermove', e => { if (!hold) return; if (!dragged && Math.hypot(e.clientX - hold.x, e.clientY - hold.y) < 8) return; if (!dragged) { dragged = true; try { el.setPointerCapture(e.pointerId); } catch (_) {} el.classList.add('drag'); } Object.assign(el.style, { left: e.clientX - hold.dx + 'px', top: e.clientY - hold.dy + 'px', right: 'auto', bottom: 'auto' }); });
@@ -32,27 +36,46 @@ SUP.makeFriends = (g, n) => {
 
   /* ---------- the beat ---------- */
   const plan = ms => { clearTimeout(timer); timer = setTimeout(tick, ms); };
-  const pace = () => (open() ? (Date.now() - talked < 90000 ? 3000 : 7000) : Date.now() < hot ? 8000 : news.on.length ? 10000 : crowd ? 30000 : 60000);          // quick while chatting, slower when nobody is there
+  function pace() {                                      // how long until the next look: quick while chatting, slower when nobody is there. Under 45 seconds with friends, for that long a call rings
+    const still = Date.now() - talked; if (rest) return rest; if (open() && on1) return still < 25000 ? 3000 : still < 90000 ? 5000 : 10000;
+    return Date.now() < hot ? 8000 : open() ? 15000 : news.on.length ? (bell.quick() ? 30000 : 15000) : crowd ? 40000 : 60000;
+  }
+  const trouble = e => { rest = { slow: 60000, busy: 5000, broken: 30000, full: 600000 }[e.code] || 0; if (!rest && e.code !== 'net') ear = ''; };          // too many questions or no room: later. Any other answer to the tiny check: its pass is too old
   const deaf = () => !started || !n.me() || document.hidden || Date.now() - touched > IDLE && !voice.busy();
-  async function tick() {                                // the tiny check: one database command. Only when something is new, or now and then to stay online, the beat asks for everything
-    clearTimeout(timer); if (deaf()) return; if (asking) { again = true; return; } if (!ear || Date.now() - full > (crowd ? 85000 : 600000)) { beat(); return; }
-    asking = true; const chat = open(); let v = seen; try { const r = await call('peek', chat ? { ear, chat } : { ear }); v = r.n; if (chat && chat === open()) { const w = writes; writes = r.ty ? Date.now() + 5000 : 0; if (r.ty) talked = Date.now(); if (!!w !== !!writes) stat(on1); } } catch (e) { if (e.code !== 'net') ear = ''; } asking = false; if (again || !ear || v !== seen) { again = false; beat(); } else plan(pace());
+  async function tick() {                                // the tiny check: one database command, two when it also says that I am still here. Only when something is new, or now and then, the beat asks for everything
+    clearTimeout(timer); if (deaf()) return; if (asking) { again = true; return; } if (!ear || Date.now() - full > FULL) { beat(); return; }
+    asking = true; const m = n.me(), chat = open(), here = !!sign && Date.now() - sign >= HERE; let v = seen;
+    try {
+      const r = await call('peek', Object.assign({ ear }, pass ? { pals: pass } : {}, chat ? { chat } : {}, here ? { here } : {})); rest = 0;
+      if (n.me() && n.me().id === m.id) {
+        v = r.n; if (v && v !== seen && v[0] === 'F') pass = ''; if (here) { if (r.here) sign = Date.now(); else { sign = 0; ear = ''; } } if (r.on) came(r.on);
+        if (chat && chat === open()) { const w = writes; writes = r.ty && r.ty !== theirs ? Date.now() + 5000 : 0; if (writes) talked = Date.now(); if (!!w !== !!writes) stat(on1); if (mine.indexOf(r.read) > mine.indexOf(read)) { read = r.read; ticks(); } }          // the sign for typing says for which message, so it is over once that one is here
+      }
+    } catch (e) { trouble(e); }
+    asking = false; if (again || !ear || v !== seen) { again = false; beat(); } else plan(pace());
+  }
+  function came(on) {                                    // who of my friends plays right now. Somebody came or went
+    if (on.length === news.on.length && on.every(i => news.on.includes(i))) return; news = Object.assign({}, news, { on }); paint(); const c = open(); if (c) stat(on.includes(c)); if (q('#frList')) reload();
   }
   async function beat() {
-    clearTimeout(timer); const m = n.me(); if (deaf()) return; if (asking) { again = true; return; } asking = true; const chat = open();
-    try { const r = await call('beat', chat ? { chat } : {}); if (n.me() && n.me().id === m.id) { const was = seen; full = Date.now(); ear = r.ear || ''; seen = r.n; take(r, chat); if (was !== undefined && r.n && r.n !== was && 'ST'.includes(r.n[0])) n.told(r.n[0]); } } catch (e) { if (e.code === 'auth') n.gone(m.id); }
+    clearTimeout(timer); const m = n.me(); if (deaf()) return; if (asking) { again = true; return; } asking = true; const chat = open(), t = Date.now(), fresh = !!sign && t - sign < HERE / 2, old = t - full > FULL ? '' : pass;          // fresh: friends just heard that I am here. old: with the pass the server need not look up my friends again
+    try { const r = await call('beat', Object.assign(chat ? { chat } : {}, chat && sig && old ? { ticks: false } : {}, fresh ? { here: false } : {}, old ? { pals: old } : {})); if (n.me() && n.me().id === m.id) learn(r, fresh ? sign : t, chat, 'ST', old); } catch (e) { if (e.code === 'auth') n.gone(m.id); else trouble(e); }
     asking = false; if (again) { again = false; beat(); } else plan(pace());
   }
+  function learn(r, t, chat, marks, old) {               // the answer to a beat. t: when friends heard that I am here, old: the pass it was asked with
+    const was = seen; if (r.pals !== old) full = Date.now(); sign = r.friends ? t : 0; ear = r.ear || ''; pass = r.pals || ''; seen = r.n; take(r, chat); if (was !== undefined && r.n && r.n !== was && marks.includes(r.n[0])) n.told(r.n[0]);
+  }
+  let early = null; const had = r => { early = { r, t: Date.now(), id: n.me().id }; if (started) { first(); if (!asking) plan(pace()); } }, first = () => { const e = early; early = null; if (e && n.me() && n.me().id === e.id) learn(e.r, e.t, '', 'S'); };          // a beat that came together with the game itself. The game is new then, so only S has to be told
   function take(r, chat) {
-    const was = news, m = n.me(); if (r.friends) crowd = r.friends; else if (!waits) crowd = 0; news = { on: r.on, asks: r.asks, new: r.new, duels: r.duels.filter(d => !no.has(d.room)) }; if (m.asks !== r.asks) { m.asks = r.asks; n.keep(); }
+    const was = news, m = n.me(); rest = 0; if (r.friends) crowd = r.friends; else if (!waits) crowd = 0; news = { on: r.on, asks: r.asks, new: r.new, duels: r.duels.filter(d => !no.has(d.room)) }; if (m.asks !== r.asks) { m.asks = r.asks; n.keep(); }
     paint(); const fresh = r.new.find(x => x.n > ((was.new.find(y => y.id === x.id) || {}).n || 0)); if (fresh && g.free()) { toast(named(fresh) + ' sent you a message'); AU.tick(); }
     if (chat && open() === chat) drawChat(r.chat); calls(); voice.rings(r.rings || []);
     const sig = v => JSON.stringify([[...v.on].sort(), v.asks, v.new]); if (q('#frList') && (stale || sig(was) !== sig(news))) reload();
   }
   function start() {
-    started = true; paint(); beat();
-    const wakeUp = () => { const slept = Date.now() - touched > IDLE; touched = Date.now(); if (slept) beat(); }; ['pointerdown', 'keydown'].forEach(k => window.addEventListener(k, wakeUp, { passive: true, capture: true }));
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); beat(); } else if (n.me()) { clearTimeout(timer); if (crowd) call('beat', { off: true }).catch(() => {}); } });
+    paint(); started = true; first(); plan(full ? pace() : n.looks() ? 10000 : 0);          // the game has just been asked for, and news come with it
+    const wakeUp = () => { const slept = Date.now() - touched > IDLE; touched = Date.now(); if (slept) back(); }, back = () => { pass = sig = ''; beat(); }; ['pointerdown', 'keydown'].forEach(k => window.addEventListener(k, wakeUp, { passive: true, capture: true }));          // back: did not listen for a while, so everything is asked for
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) { touched = Date.now(); rest = 0; if (n.looks() && !open()) plan(10000); else if (Date.now() - left > 60000) back(); else beat(); } else if (n.me()) { left = Date.now(); clearTimeout(timer); if (sign && ear) call('peek', { ear, off: true }).catch(() => {}); sign = 0; } });
     if (location.hash === '#friends') { want = true; history.replaceState(null, '', location.pathname + location.search); }          // opened by a tap on a notification
     if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data !== 'news' && e.data !== 'open') return; touched = Date.now(); if (e.data === 'open') want = true; beat(); }); bell.start();
     window.addEventListener('online', beat); setInterval(() => { if (want && n.me() && g.free() && full) { want = false; if (!news.duels.length) list(); } if (news.duels.length && g.free()) calls(); }, 1500);          // an invitation waits until the game on the screen is over
@@ -80,12 +103,15 @@ SUP.makeFriends = (g, n) => {
   const out = x => { if (x.code !== 'auth') return false; dlg.close(); n.gone(n.me() && n.me().id); return true; };          // this device is not logged in any more
   let L = [], reload = () => {}, stale = false, typed = '', hits = new Map();         // stale: the list could not be loaded, the next beat tries again. typed: what stands in the search, hits: answers of the search
   const all = new Map(), knows = X => X.forEach(p => all.set(p.id, Object.assign({}, all.get(p.id), p)));          // everybody seen on these screens
+  function heard(r) {                                    // the friends and requests as the server just told them, from whatever was asked
+    const m = n.me(); if (!m) return false; m.asks = news.asks = r.asks.length; n.keep(); L = r.friends; known.nicks = Object.fromEntries(L.filter(p => p.nick).map(p => [p.id, p.nick])); remember(); knows(r.friends.map(p => Object.assign(p, { rel: 'friend' }))); knows(r.asks.map(p => Object.assign(p, { rel: 'asked' }))); knows(r.sent.map(p => Object.assign(p, { rel: 'sent' })));
+    waits = r.sent.length; crowd = L.length + waits; news.on = L.filter(p => p.on).map(p => p.id); news.new = L.filter(p => p.new).map(p => ({ id: p.id, name: p.name, n: p.new })); paint(); if (pass && pass.slice(0, -24) !== L.map(p => p.id).sort().join('')) { pass = ''; beat(); } return true;          // the beat: my friends are not the same any more, so the pass is too old
+  }
   function list(said) {
     const me = n.me(); openDlg('Friends', '<div class="panel-head"><h3>Friends</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div id="frCalls"></div><form class="fr-find" id="frForm" role="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.500" cy="10.500" r="6.500"/><path d="M15.500 15.500 21 21"/></svg><input id="frId" type="search" maxlength="14" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search" placeholder="Find players by ID name" aria-label="Find players by ID name"><button class="btn quiet" type="button" id="frX" hidden>Clear</button></form><p class="id-say" id="idSay" role="status"></p><div id="frFound" hidden></div><div id="frList"><p class="sub">Loading…</p></div><p class="sub fr-me">Your own ID name is <button class="lnk" type="button" id="frMe">' + esc(me.name) + '</button>.</p><div id="frBell"></div>');
     onDlg('#dClose', () => dlg.close()); onDlg('#frMe', () => page({ id: me.id, name: me.name })); dlg.scrollTop = 0; onCalls(); calls(); const box = q('#frList'), found = q('#frFound'), inp = q('#frId'), say = (t, good) => { const s = q('#idSay'); s.textContent = t; s.className = 'id-say' + (good ? ' fine' : ''); }; if (said) say(said, true);
     const draw = r => {
-      const m = n.me(); if (!m) return; m.asks = news.asks = r.asks.length; n.keep(); L = r.friends; known.nicks = Object.fromEntries(L.filter(p => p.nick).map(p => [p.id, p.nick])); remember(); knows(r.friends.map(p => Object.assign(p, { rel: 'friend' }))); knows(r.asks.map(p => Object.assign(p, { rel: 'asked' }))); knows(r.sent.map(p => Object.assign(p, { rel: 'sent' })));
-      waits = r.sent.length; crowd = L.length + waits; news.on = L.filter(p => p.on).map(p => p.id); news.new = L.filter(p => p.new).map(p => ({ id: p.id, name: p.name, n: p.new })); paint(); if (!box.isConnected) return; const on = news.on.length;
+      if (!heard(r) || !box.isConnected) return; const on = news.on.length;
       box.innerHTML = part('Friend requests', r.asks.map(p => row(p, 'Wants to be your friend', btn('accept', p, 'Accept', 'primary') + btn('unfriend', p, 'No'))))
         + (L.length ? part('Your friends' + (on ? ', ' + on + ' online' : ''), L.map(p => row(p, here(p), btn('chat', p, 'Chat', p.on ? 'primary' : '') + (p.on || p.bell ? btn('duel', p, 'Duel', 'plain') : '')))) : '<p class="sub">No friends yet. Type an ID name above to find players.</p>') + part('Waiting for an answer', r.sent.map(p => row(p, 'Has not answered yet', btn('unfriend', p, 'Take back'))));
       if (L.length || r.sent.length) bell.look().then(ringer);
@@ -133,7 +159,7 @@ SUP.makeFriends = (g, n) => {
       + (top.length ? '<div class="pg-top">' + top.map(c => '<figure><img alt="" src="' + c.pic + '"><figcaption>' + c.name + '</figcaption></figure>').join('') + '</div>' : '') + '<p class="sub pg-more">' + (r.both ? count1(r.both, 'friend', 'friends') + ' in common. ' : '') + since + '</p>'
       + (pal ? '<div class="acts">' + act('pgChat', 'chat', 'Chat', 'primary') + act('pgCall', 'call', 'Call') + act('pgGift', 'gift', 'Gift') + (r.on || r.bell ? act('pgDuel', 'duel', 'Duel') : '') + '</div>' : r.rel === '' ? '<button class="btn primary wide" type="button" id="pgAdd">Add friend</button>' : r.rel === 'asked' ? '<div class="dlg-foot pg-yn"><button class="btn primary" type="button" id="pgYes">Accept friend request</button><button class="btn" type="button" id="pgNo">No</button></div>' : r.rel === 'sent' ? '<button class="btn wide" type="button" id="pgBack">Take back my friend request</button>' : '<p class="sub">This is how other players see you.</p>')
       + (r.rel === 'me' ? '' : '<div class="dlg-foot ch-more">' + (pal ? '<button class="btn quiet" type="button" id="pgNick">' + (r.nick ? 'Change nickname' : 'Give a nickname') + '</button><button class="btn quiet" type="button" id="pgOut">Remove friend</button>' : '') + '<button class="btn quiet" type="button" id="pgBlock">Block</button></div>');
-    const once = (id, op, data, said) => onDlg(id, async e => { const b = e.currentTarget; busy(b, true); hits.clear(); try { const x = await call(op, Object.assign({ friend: r.id }, data)); if (!b.isConnected) return; if (op === 'accept' || x.now) AU.reveal(2); else AU.good(); if (said) toast(said(x)); again(); } catch (x) { if (!out(x) && b.isConnected) { busy(b, false); fail(x); AU.bad(); } } });
+    const once = (id, op, data, said) => onDlg(id, async e => { const b = e.currentTarget; busy(b, true); hits.clear(); try { const x = await call(op, Object.assign({ friend: r.id }, data)); heard(x); if (!b.isConnected) return; if (op === 'accept' || x.now) AU.reveal(2); else AU.good(); if (said) toast(said(x)); again(); } catch (x) { if (!out(x) && b.isConnected) { busy(b, false); fail(x); AU.bad(); } } });
     onDlg('#pgChat', () => chat(full)); onDlg('#pgCall', () => voice.start(full)); onDlg('#pgGift', () => gift(full, again)); onDlg('#pgDuel', () => duel(full)); onDlg('#pgNick', () => nick(full, again));
     once('#pgAdd', 'befriend', {}, x => (x.now ? 'You are friends now!' : 'Request sent')); once('#pgYes', 'accept', {}, () => 'You are friends now!'); once('#pgNo', 'unfriend'); once('#pgBack', 'unfriend', {}, () => 'Request taken back');
     const bye = (data, text) => async b => { await call('unfriend', Object.assign({ friend: r.id }, data)); hits.clear(); typed = ''; voice.drop(r.id); delete known.nicks[r.id]; if (data.block) known.seen = known.seen.filter(y => y.id !== r.id); remember(); if (b.isConnected) list(text); }; twice('#pgOut', bye({}, name + ' is no longer your friend.')); twice('#pgBlock', bye({ block: true }, name + ' is blocked and cannot write to you.'));
@@ -168,32 +194,33 @@ SUP.makeFriends = (g, n) => {
   }
 
   /* ---------- the chat ---------- */
-  let sig = '', bells = false, on1 = false, writes = 0;   // bells: a notification can reach the friend in this chat. on1: they are online, writes: until when they count as typing
+  let sig = '', bells = false, on1 = false, writes = 0, mine = [], read = '', theirs = '';          // sig: what is on the screen. bells: a notification can reach the friend in this chat. on1: they are online, writes: until when they count as typing. mine: the marks of my messages, read: the newest of them the friend has seen, theirs: the mark of the friend's newest message
   function chat(p) {
-    p = Object.assign({}, all.get(p.id), p); sig = ''; writes = 0; talked = Date.now(); const name = named(p); openDlg('Chat with ' + name, '<div class="panel-head"><button class="ch-head" type="button" id="chWho" aria-label="Open the page of ' + esc(name) + '"><h3>' + esc(name) + '</h3><span class="ch-st" id="chOn" role="status"></span></button><button class="btn quiet" type="button" id="dClose">Back</button></div><div id="frCalls"></div><div class="acts">' + act('chDuel', 'duel', 'Duel', 'primary') + act('chCall', 'call', 'Call') + act('chGift', 'gift', 'Gift') + '</div><div class="ch-log" id="chLog" data-id="' + p.id + '" role="log" aria-label="Messages" tabindex="0"><p class="ch-none">Loading…</p></div><div class="ch-quick" id="chQuick">' + QUICK.map(t => '<button class="btn quiet" type="button">' + t + '</button>').join('') + '</div><form class="fr-add id-name" id="chForm"><div><input id="chText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="Write a message" aria-label="Message"><button class="btn primary" type="submit" id="chGo">Send</button></div></form><p class="id-say" id="idSay" role="status"></p>');
-    const again = () => chat(p); onDlg('#dClose', () => list()); onDlg('#chWho', () => page(p, again)); onCalls(); calls(); bells = !!p.bell; stat(p.on); dlg.scrollTop = 0; onDlg('#chDuel', () => duel(p)); onDlg('#chCall', () => voice.start(p)); onDlg('#chGift', () => gift(p, again)); let key = '', last = '', told = 0; const log = q('#chLog');
-    const typing = off => { if (!ear || !on1 || (off ? !told : Date.now() - told < 4000)) return; told = off ? 0 : Date.now(); call('typing', Object.assign({ ear, friend: p.id }, off ? { off: true } : {})).catch(() => {}); };          // at most every 4 seconds, and only when they are there to see it
+    p = Object.assign({}, all.get(p.id), p); sig = read = theirs = ''; mine = []; writes = 0; talked = Date.now(); const name = named(p); openDlg('Chat with ' + name, '<div class="panel-head"><button class="ch-head" type="button" id="chWho" aria-label="Open the page of ' + esc(name) + '"><h3>' + esc(name) + '</h3><span class="ch-st" id="chOn" role="status"></span></button><button class="btn quiet" type="button" id="dClose">Back</button></div><div id="frCalls"></div><div class="acts">' + act('chDuel', 'duel', 'Duel', 'primary') + act('chCall', 'call', 'Call') + act('chGift', 'gift', 'Gift') + '</div><div class="ch-log" id="chLog" data-id="' + p.id + '" role="log" aria-label="Messages" tabindex="0"><p class="ch-none">Loading…</p></div><div class="ch-quick" id="chQuick">' + QUICK.map(t => '<button class="btn quiet" type="button">' + t + '</button>').join('') + '</div><form class="fr-add id-name" id="chForm"><div><input id="chText" maxlength="140" autocomplete="off" enterkeyhint="send" placeholder="Write a message" aria-label="Message"><button class="btn primary" type="submit" id="chGo">Send</button></div></form><p class="id-say" id="idSay" role="status"></p>');
+    const again = () => chat(p); onDlg('#dClose', () => list()); onDlg('#chWho', () => page(p, again)); onCalls(); calls(); bells = !!p.bell; stat(p.on); dlg.scrollTop = 0; onDlg('#chDuel', () => duel(p)); onDlg('#chCall', () => voice.start(p)); onDlg('#chGift', () => gift(p, again)); let key = '', tried = '', told = 0; const log = q('#chLog'), mark = () => Math.random().toString(36).slice(2, 12).padEnd(6, '0');
+    const typing = off => { if (!ear || !on1 || (off ? !told : Date.now() - told < 4000)) return; told = off ? 0 : Date.now(); key = key || mark(); call('typing', Object.assign({ ear, friend: p.id }, off ? { off: true } : { key })).catch(() => {}); };          // at most every 4 seconds, and only when they are there to see it
     async function send(text) {
-      const b = q('#chGo'), i = q('#chText'); text = text.trim(); if (!text || b.disabled) return; busy(b, true); talked = Date.now(); if (text !== last || !key) { last = text; key = Math.random().toString(36).slice(2, 12).padEnd(6, '0'); }          // the same try keeps its mark, so a lost answer never sends it twice
-      try { const r = await call('say', { friend: p.id, text, key }); key = ''; told = 0; if (n.me()) take(r, p.id); AU.tick(); if (!log.isConnected) return; if (i.value.trim() === text) i.value = ''; q('#idSay').textContent = ''; log.scrollTop = log.scrollHeight; plan(pace()); }
+      const b = q('#chGo'), i = q('#chText'); text = text.trim(); if (!text || b.disabled) return; busy(b, true); talked = Date.now(); if (!key || tried && tried !== text) key = mark(); tried = text;          // the same try keeps its mark, so a lost answer never sends it twice
+      try { const r = await call('say', { friend: p.id, text, key, lite: true, ty: false }); key = tried = ''; told = 0; if (n.me() && open() === p.id) drawChat(r.chat); AU.tick(); if (!log.isConnected) return; if (i.value.trim() === text) i.value = ''; q('#idSay').textContent = ''; log.scrollTop = log.scrollHeight; plan(pace()); }
       catch (x) { if (out(x)) return; if (log.isConnected) { fail(x); AU.bad(); } } finally { busy(b, false); }
     }
     q('#chForm').addEventListener('submit', e => { e.preventDefault(); send(q('#chText').value); }); q('#chText').addEventListener('input', e => { talked = Date.now(); typing(!e.target.value.trim()); }); q('#chQuick').addEventListener('click', e => { const b = e.target.closest('button'); if (b) send(b.textContent); }); beat();
   }
   function stat(on) { const s = q('#chOn'); if (!s) return; on1 = !!on; s.classList.toggle('typing', !!writes); s.textContent = writes ? 'typing…' : on ? 'Online now' : bells ? 'Not online. They get a notification.' : 'Not online. Your message waits here for them.'; s.classList.toggle('on', on); q('#chDuel').hidden = !on && !bells; }
   function drawChat(c) {
-    const log = q('#chLog'); if (!c) { list(); return; } stat(c.on); const s = c.list.map(m => m.key).join(); if (s === sig && !log.querySelector('.ch-none')) { ticks(log, c); return; } if (sig && s !== sig && !c.list[c.list.length - 1].me) { AU.tick(); talked = Date.now(); if (writes) { writes = 0; stat(c.on); } } sig = s;
+    const log = q('#chLog'); if (!c) { list(); return; } stat(c.on); const s = c.list.map(m => m.key).join(), last = c.list[c.list.length - 1], M = c.list.filter(m => m.me), k = M.map(m => !!m.seen).lastIndexOf(true), F = c.list.filter(m => !m.me); mine = M.map(m => m.key); theirs = F.length ? F[F.length - 1].key : ''; if (k > mine.indexOf(read)) read = mine[k];
+    if (s === sig && !log.querySelector('.ch-none')) { ticks(); return; } if (sig && s !== sig && last && !last.me) { AU.tick(); talked = Date.now(); if (writes) { writes = 0; stat(c.on); } } sig = s;
     const low = log.scrollHeight - log.scrollTop - log.clientHeight < 60 || !log.querySelector('.ch-m'), day = t => new Date(t * 1000).toDateString(), time = t => (day(t) === new Date().toDateString() ? '' : new Date(t * 1000).toLocaleDateString([], { day: 'numeric', month: 'short' }) + ', ') + new Date(t * 1000).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-    log.innerHTML = c.list.length ? c.list.map(m => '<div class="ch-m' + (m.me ? ' me' : '') + '">' + esc(m.text) + '<small>' + time(m.t) + (m.me ? '<span class="ch-tk"></span>' : '') + '</small></div>').join('') : '<p class="ch-none">Say hi! Only the two of you see this chat.</p>'; ticks(log, c); if (low) log.scrollTop = log.scrollHeight;
+    log.innerHTML = c.list.length ? c.list.map(m => '<div class="ch-m' + (m.me ? ' me' : '') + '">' + esc(m.text) + '<small>' + time(m.t) + (m.me ? '<span class="ch-tk"></span>' : '') + '</small></div>').join('') : '<p class="ch-none">Say hi! Only the two of you see this chat.</p>'; ticks(); if (low) log.scrollTop = log.scrollHeight;
   }
-  function ticks(log, c) {                               // one tick: sent. Two blue ones: the friend had it on the screen. The newest also says it in words
-    const M = c.list.filter(m => m.me); log.querySelectorAll('.ch-tk').forEach((x, i, all) => {
-      const s = M[i].seen ? 'Seen' : 'Sent'; if (x.dataset.s === s) return; x.dataset.s = s; x.classList.toggle('seen', s === 'Seen');
-      x.innerHTML = '<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M2 6.5 5.5 10 13 2"/>' + (M[i].seen ? '<path d="M9.5 9 10.5 10 18 2"/>' : '') + '</svg><span' + (i === all.length - 1 ? '' : ' class="sr"') + '>' + s + '</span>';
+  function ticks() {                                     // one tick: sent. Two blue ones: the friend had it on the screen. The newest also says it in words
+    const upTo = mine.indexOf(read), log = q('#chLog'); if (log) log.querySelectorAll('.ch-tk').forEach((x, i, all) => {
+      const s = i <= upTo ? 'Seen' : 'Sent'; if (x.dataset.s === s) return; x.dataset.s = s; x.classList.toggle('seen', s === 'Seen');
+      x.innerHTML = '<svg viewBox="0 0 20 12" aria-hidden="true"><path d="M2 6.5 5.5 10 13 2"/>' + (s === 'Seen' ? '<path d="M9.5 9 10.5 10 18 2"/>' : '') + '</svg><span' + (i === all.length - 1 ? '' : ' class="sr"') + '>' + s + '</span>';
     });
   }
 
   const voice = SUP.makeVoice(g, { me: n.me, call, esc, named, alive: () => { touched = Date.now(); }, beat: () => beat() });
-  return { paint, start, list };
+  return { paint, start, list, heard, had, place, forget: () => g.lsSet(KNOWN, '') };
 };
 })();

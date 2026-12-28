@@ -113,7 +113,8 @@ const AU = (() => {
       if (!ok()) return; const t = ctx.currentTime + Math.max(0, wait);
       if (what === 'hat') burst(t, 6500, 14000, 0.14, 0.04); else if (what === 'bass') tone(f, f, t, 0.34, 'sine', 0.4); else tone(f, f, t, 0.26, 'triangle', 0.24);
     },
-    tick() { if (ok()) burst(ctx.currentTime, 3500, 12000, 0.3, 0.04); }
+    tick() { if (ok()) burst(ctx.currentTime, 3500, 12000, 0.3, 0.04); },
+    clack(k) { if (ok()) { const t = ctx.currentTime, f = 880 + Math.random() * 140; tone(f, f * 0.55, t, 0.035, 'triangle', 0.34 * k); burst(t, 2000, 9000, 0.34 * k, 0.025); } }          // a peg of the daily wheel flicks past the pointer. k: how loud
   };
 })();
 const buzz = ms => { try { navigator.vibrate && navigator.vibrate(ms); } catch (e) {} };
@@ -608,7 +609,7 @@ function updateTray() {
   const sw = $('#testSwitch'); sw.checked = TEST; sw.disabled = busy; document.querySelectorAll('.tools .btn').forEach(b => { b.disabled = busy || !TEST; });
   $('#prevSub').textContent = TEST ? 'Test mode is on. You can open these, and nothing is saved.' : 'Tap one to look at its foil. Any of these can turn up in your nest.';
   $('#prevSub').hidden = !$('#trayPrev').children.length;
-  $('#bagSub').hidden = $('#tray').children.length > 0; renderNest();
+  $('#bagSub').hidden = $('#tray').children.length > 0; $('#tutPanel').hidden = !RU.canBack(D); renderNest();
 }
 /* ---------- the nest: a free egg every two hours, three at most, and at most 15 eggs opened a day ---------- */
 const HOUR = RU.HOUR, NEST = CFG.nestSize, WARM_MS = RU.WARM, DAY_CAP = CFG.eggsPerDay;
@@ -625,13 +626,13 @@ const dayHint = 'You opened ' + DAY_CAP + ' eggs today. This egg waits for you u
 const netHint = 'This egg needs the internet for a moment. It waits for you.';
 const waitLabel = () => { const li = lockInfo(nowMs(), S.rar); return !li ? 'Ready' : li.kind === 'net' ? 'Waiting for internet' : 'New day in ' + fmt(li.until - nowMs()); };
 
-/* ---------- the player's own level: eggs, wins and missions give XP, and levels open new parts of the game ---------- */
+/* ---------- the player's own level: eggs, wins and tasks give XP, and levels open new parts of the game ---------- */
 const PL = CFG.player, xpFor = RU.xpFor, myLevel = () => RU.levelAt(X.xp);
-const PARTS = [['duels', 'Card duels', 'Duel the café visitors under Play.'], ['online', 'Duels with real players', 'Duel your friends and other players under Play.'], ['guest', 'Weekly guest', 'Somebody with a riddle visits your café every week.'], ['shop', 'Shop', 'Buy eggs with Kaudi and Gems.'], ['clothes', 'Clothes', 'Hats, glasses, wings and egg suits in the shop.']];
+const PARTS = [['duels', 'Card duels', 'Duel the café visitors under Play.'], ['wheel', 'Daily wheel', 'One free spin every ' + CFG.wheel.hours + ' hours, and every spin wins.'], ['online', 'Duels with real players', 'Duel your friends and other players under Play.'], ['guest', 'Weekly guest', 'Somebody with a riddle visits your café every week.'], ['shop', 'Shop', 'Buy eggs with Kaudi and Hearts.'], ['clothes', 'Clothes', 'Hats, glasses, wings and egg suits in the shop.']];
 const isOpen = id => RU.isOpen(D, id);
 const LOCK = '<svg class="lock" viewBox="0 0 24 24" aria-hidden="true"><path d="M7.500 11V8a4.500 4.500 0 0 1 9 0v3" fill="none" stroke="currentColor" stroke-width="2.600"/><rect x="4.500" y="10.500" width="15" height="10.500" rx="3" fill="currentColor"/></svg>';
 const xpBar = () => { const n = myLevel(), a = xpFor(n), b = xpFor(n + 1); return '<div class="bar" aria-hidden="true"><i style="width:' + (n >= PL.max ? 100 : Math.round((X.xp - a) / (b - a) * 100)) + '%"></i></div>'; };
-const lockCard = id => { const p = PARTS.find(q => q[0] === id), n = PL.unlock[id]; return '<div class="lockcard">' + LOCK + '<h4>' + p[1] + (p[1].endsWith('s') ? ' open' : ' opens') + ' at level ' + n + '</h4><p class="sub">' + p[2] + ' You are level ' + myLevel() + ', ' + num(xpFor(n) - X.xp) + ' XP to go. Open eggs, win games and finish missions to get there.</p>' + xpBar() + '</div>'; };
+const lockCard = id => { const p = PARTS.find(q => q[0] === id), n = PL.unlock[id]; return '<div class="lockcard">' + LOCK + '<h4>' + p[1] + (p[1].endsWith('s') ? ' open' : ' opens') + ' at level ' + n + '</h4><p class="sub">' + p[2] + ' You are level ' + myLevel() + ', ' + num(xpFor(n) - X.xp) + ' XP to go. Open eggs, win games and finish tasks to get there.</p>' + xpBar() + '</div>'; };
 let meSig = '';
 function renderMe() {
   const n = myLevel(), a = xpFor(n), pct = n >= PL.max ? 100 : Math.round((X.xp - a) / (xpFor(n + 1) - a) * 100), sig = [n, pct, X.open.length].join(); if (sig === meSig) return; const other = meSig.split(',')[0] !== String(n); meSig = sig;
@@ -642,23 +643,23 @@ function levelUpShow() {                              // once the player is back
   const from = X.seen, n = myLevel(); if (!act({ a: 'seen', n }).ok) return; const news = PARTS.filter(p => PL.unlock[p[0]] > from && PL.unlock[p[0]] <= n && !X.open.includes(p[0])), next = PARTS.find(p => PL.unlock[p[0]] > n && !X.open.includes(p[0]));
   AU.reveal(news.length ? 3 : 2); buzz([20, 30, 40]); if (!news.length) { toast('Level ' + n + '! +' + (n - from) * PL.kaudi + ' Kaudi'); renderPurse(); return; }
   openDlg('Level ' + n, '<div class="win"><div class="lvl-big pop"><span>' + n + '</span></div><h3>You are level ' + n + '!</h3>' + news.map(p => '<p class="lv-new"><b>New: ' + p[1] + '</b><br>' + p[2] + '</p>').join('') + '<ul><li>' + COIN + (n - from) * PL.kaudi + ' Kaudi</li></ul>' + (next ? '<p>Next at level ' + PL.unlock[next[0]] + ': ' + next[1] + '.</p>' : '') + '<div class="dlg-foot"><button class="btn primary" type="button" id="dGo">Show me</button><button class="btn" type="button" id="dClose">Later</button></div></div>');
-  renderPurse(); onDlg('#dClose', () => dlg.close()); onDlg('#dGo', () => { const id = news[news.length - 1][0]; dlg.close(); if (id === 'clothes') shopSeg = 'clothes'; setTab(id === 'guest' ? 'cafe' : id === 'shop' || id === 'clothes' ? 'shop' : 'play'); }).focus();
+  renderPurse(); onDlg('#dClose', () => dlg.close()); onDlg('#dGo', () => { const id = news[news.length - 1][0]; dlg.close(); if (id === 'wheel') { WHEEL.open(); return; } if (id === 'clothes') shopSeg = 'clothes'; setTab(id === 'guest' ? 'cafe' : id === 'shop' || id === 'clothes' ? 'shop' : 'play'); }).focus();
 }
 function openMe() {                                   // the player's own page
   const n = myLevel(), m = NET.me(), max = n >= PL.max;
   openDlg('Your player page', '<div class="panel-head"><h3>' + (m ? NET.esc(m.name) : 'You') + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>' + (m ? (m.free ? '<p class="sub me-free">Another player already had your name. You can pick a new one for free.</p>' : '') : '')
-    + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + (m ? '<small>Wins against players: ' + num(m.wins) + '</small>' : '') + '</div></div>'
-    + (m ? '<div class="dlg-foot me-main"><button class="btn" type="button" id="meName">Change name ' + (m.free ? '' : gems(CFG.nameGems)) + '</button></div>' : '')
+    + '<div class="me-lvl"><div class="lvl-big"><span>' + n + '</span></div><div><b>Level ' + n + '</b><small>' + (max ? 'The highest level' : num(X.xp - xpFor(n)) + ' of ' + num(xpFor(n + 1) - xpFor(n)) + ' XP') + '</small>' + xpBar() + (m ? '<small>Wins against players: ' + num(m.wins) + '</small>' : '') + '</div></div>' + heartBox('Save ' + CFG.specialHearts + ' for a Special egg, with Takku or Ary inside. Hearts come from daily rewards, the daily wheel and playing ' + CFG.weekDays + ' days a week.')
+    + '<div class="dlg-foot me-main">' + (m ? '<button class="btn" type="button" id="meName">Change name ' + (m.free ? '' : gems(CFG.nameGems)) + '</button>' : '') + '<button class="btn" type="button" id="meTut">' + (RU.canBack(D) ? 'Go on with the tutorial' : 'Watch the tutorial again') + '</button></div>'
     + '<ul class="road">' + PARTS.map(p => { const on = isOpen(p[0]); return '<li class="' + (on ? 'on' : '') + '"><i>' + (on ? '✓' : LOCK) + '</i><span><b>' + p[1] + '</b><small>' + p[2] + '</small></span><em>' + (on ? 'Open' : 'Level ' + PL.unlock[p[0]]) + '</em></li>'; }).join('') + '</ul>'
-    + (m ? '<div class="dlg-foot me-foot"><button class="btn' + (m.pass === false ? ' primary' : '') + '" type="button" id="mePass">' + (m.pass === false ? 'Choose a password' : 'Change password') + '</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meOut">Log out</button><button class="btn quiet" type="button" id="meDel">Delete my ID</button></div>'
+    + (m ? '<div class="dlg-foot me-foot"><button class="btn' + (m.pass === false ? ' primary' : '') + '" type="button" id="mePass">' + (m.pass === false ? 'Choose a password' : 'Change password') + '</button><button class="btn quiet" type="button" id="meOld">Use another ID</button><button class="btn quiet" type="button" id="meOut">Log out</button>' + (m.boss ? '' : '<button class="btn quiet" type="button" id="meDel">Delete my ID</button>') + '</div>'
       : '<p class="sub" id="meWhy">With an ID our server keeps your game safe, and you can add friends and duel them.' + (Object.keys(FOUND).length ? ' A new ID starts a new game.' : '') + '</p><div class="dlg-foot"><button class="btn primary" type="button" id="meNew">Create my ID</button><button class="btn quiet" type="button" id="meOld">I already have an ID</button></div>') + (m && m.boss ? '<div class="me-adm"><span>For Ary and Takku</span><a class="btn quiet" href="/admin/">Admin panel</a></div>' : '') + '<p class="sub me-priv"><a href="privacy.html" target="_blank" rel="noopener">Privacy</a></p>');
-  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#mePass', () => NET.askPass()); onDlg('#meName', NET.askRename); onDlg('#meDel', NET.askDelete); onDlg('#meOut', NET.askOut);
+  onDlg('#dClose', () => dlg.close()).focus(); onDlg('#mePass', () => NET.askPass()); onDlg('#meName', NET.askRename); onDlg('#meDel', NET.askDelete); onDlg('#meOut', NET.askOut); onDlg('#meTut', tutorial);
   const sure = fn => async () => { if (await NET.ready()) fn(); else if (dlgB.querySelector('#meWhy')) $('#meWhy').textContent = 'Online play cannot be reached right now. Please try again later. Your game is safe on this device.'; else toast('No connection right now'); }; onDlg('#meNew', sure(() => NET.askNew(false))); onDlg('#meOld', sure(() => NET.askOld())); dlg.scrollTop = 0;
 }
 
 /* ---------- the café: up to five characters earn Kaudi by the hour, also while the game is closed, until the till is full ---------- */
 const TILL_MS = RU.TILL, CH = Object.fromEntries(CHARS.map(c => [c.id, c])), wageOf = id => (id ? CFG.wage[CH[id].r] : 0);
-const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), friendOf = RU.palOf, cents = n => Math.round(n * 100) / 100;
+const PALS = SUP.friends, palOf = id => PALS.find(p => p.ids.includes(id)), signOf = p => (p.love ? LOVE_SIGN : PAL_SIGN), pairName = p => (p.love ? 'In love' : 'Best friends'), friendOf = RU.palOf, cents = n => Math.round(n * 100) / 100;
 const payOf = (id, jobs) => cents(wageOf(id) * (id && jobs.includes(friendOf(id)) ? 1 + CFG.friendBonus : 1)), payTeam = jobs => cents(jobs.reduce((a, id) => a + payOf(id, jobs), 0));
 const teamWage = () => payTeam(C.jobs);
 function bestTeam(found, known) {                      // the five who earn most together. known: pairs the player has found, the others stay a secret
@@ -678,7 +679,7 @@ function setJob(i, id) {                              // someone already working
 function collect() {
   const r = act({ a: 'coll' }); if (!r.ok) return; afterChange(); AU.unlock(); AU.ding(); AU.good(); buzz([15, 25, 15]); if (ROOM) ROOM.cheer(); toast('+' + num(r.n) + ' Kaudi from the café');
 }
-const newsTxt = r => (r.job ? [CH[r.job].name + ' got a job in your café'] : []).concat(r.news.map(n => (n.week ? 'Played ' + CFG.weekDays + ' days this week: +' + CFG.weekGems + ' Gems' : n.mission ? 'Mission done: +' + n.mission.kaudi + ' Kaudi' : n.all ? 'All missions done: +' + crumbTxt(CFG.missionBonusCrumbs) : 'All ' + RAR[RI[n.page]].name + ' characters found: +' + CFG.pageGems + ' Gems')));          // what else happened, in words
+const newsTxt = r => (r.job ? [CH[r.job].name + ' got a job in your café'] : []).concat(r.news.map(n => (n.week ? 'Played ' + CFG.weekDays + ' days this week: +' + gemTxt(CFG.weekGems, CFG.weekHearts) : n.mission ? 'Daily task done: +' + n.mission.kaudi + ' Kaudi' : n.all ? 'All daily tasks done: +' + crumbTxt(CFG.missionBonusCrumbs) : 'All ' + RAR[RI[n.page]].name + ' characters found: +' + CFG.pageGems + ' Gems')));          // what else happened, in words
 
 let clkSig = '', clkLast = 0;
 function renderNest() {
@@ -705,14 +706,14 @@ function clockTick(ms) {                              // four times a second: le
   const li = S.preview ? null : lockInfo(nowMs(), S.rar);
   if (S.st === 'wait') { if (!li) unlockEgg(); }
   else if (S.st === 'foil' && S.peelT === 0 && li) loadEgg(S.rar, false, S.nest);      // an untouched egg waits once the daily limit is reached
-  renderClock(false); renderPlay(false); renderToday(false); renderCafe(false); if (document.body.dataset.tab === 'cafe') renderGuest(false);
-  if (cafeOn() && !guideOn() && !dlg.open) { const f = metFriends(); if (f) showFriends(f); }
-  renderMe(); if (X.seen < myLevel() && idleNow() && !guideOn() && !dlg.open && !stopGame) levelUpShow();
+  renderClock(false); renderPlay(false); renderToday(false); renderCafe(false); WHEEL.paint(false); if (document.body.dataset.tab === 'cafe') renderGuest(false);
+  if (cafeOn() && !guideOn() && !dlg.open && !asking) { const f = metFriends(); if (f) showFriends(f); }
+  renderMe(); if (X.seen < myLevel() && idleNow() && !guideOn() && !dlg.open && !stopGame && !asking) levelUpShow();
 }
 function commitEgg() {                                // the egg is used up the moment the character appears. Gives who it is and what came of it, or nothing when it cannot be opened now
   adoptPending(false); const tour = guideOn(), r = S.nest && P.nest[0] !== S.rar ? null : act(S.nest ? { a: 'open', n: 1 } : { a: 'open', r: S.rar });
   if (!r || !r.ok) { startNext(); toast(r && lockInfo(nowMs(), S.rar) ? 'This egg cannot be opened right now. It waits for you.' : 'This egg was opened on another device'); return null; }
-  if (tour) r.job = null; S.news = newsTxt(r); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop(); return r;
+  if (tour) r.job = null; S.news = SHOW ? [] : newsTxt(r); renderPurse(); renderToday(true); renderFound(); updateTray(); renderClock(true); renderPlay(true); renderShop(); return r;
 }
 
 /* ---------- saved progress: always on this device, at once. With an ID the server keeps the real game: it hears what was done (STORE.todo) and does it again by the same rules. Its answer is the game from then on ---------- */
@@ -721,15 +722,17 @@ const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return 
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
 const newLog = () => ({ log: RU.code(6), at: 0, acts: [] });
 const STORE = { uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, todo: newLog() };      // rev: the server's save this game is built on. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not
-const NOT = { ok: false, news: [], xp: 0 }, BIG = ['open', 'gift', 'buy', 'piece', 'make', 'up', 'net', 'guest'];          // BIG: the server hears of these soon, of the rest now and then
+let SHOW = null;                                      // the real game of this player, while a pretend one takes its place for the tutorial (startShow). As long as it rests here nothing is saved, told to the server or taken from it
+const NOT = { ok: false, news: [], xp: 0 }, BIG = ['open', 'gift', 'spin', 'buy', 'piece', 'make', 'up', 'net', 'guest'];          // BIG: the server hears of these within two minutes, of the rest a little later
+const low = () => { const q = D.q; return q.n.length < 3 || q.h.length < 4 || (q.w || []).length < 2 || Object.values(q.in).some(L => L.length < 2); };          // little luck is left that was decided ahead, and only the server has more
 function act(a) {                                     // the only way to change the game. a: see DO in rules.js. Gives { ok, ... }, and when it is not ok nothing has changed
-  if (!STORE.booted) return NOT; adoptPending(false); const t = nowMs(), r = RU.run(D, a, t); if (!r.ok) return r;
-  if (STORE.uid) { STORE.todo.acts.push(Object.assign({}, a, { t })); NET.soon(BIG.includes(a.a)); } else { STORE.rev++; RU.fill(D); }
+  if (!STORE.booted) return NOT; adoptPending(false); const t = nowMs(), r = RU.run(D, a, t); if (!r.ok) return r; if (SHOW) { RU.fill(D); return r; }
+  if (STORE.uid) { STORE.todo.acts.push(Object.assign({}, a, { t })); NET.soon(BIG.includes(a.a), low()); } else { STORE.rev++; RU.fill(D); }
   saveProgress(); return r;
 }
 const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo } : {});
-function saveProgress() { STORE.lsOk = lsSet(SAVE_KEY, JSON.stringify(docNow())); renderSaveNote(); }
-function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
+function saveProgress() { if (SHOW) return; STORE.lsOk = lsSet(SAVE_KEY, JSON.stringify(docNow())); renderSaveNote(); }
+function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.hearts(n); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
 const same = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]));
 const shown = d => [d.inv, d.w, Object.assign({}, d.x, { wAt: 0, dAt: 0, nets: 0, got: 0 }), d.c.jobs, d.c.sum, d.found, d.p.nest, d.p.nextAt, d.p.day, d.p.opened];          // the parts a player can see
 function heard(s) { const T = STORE.todo, n = (s.logs[T.log] || 0) - T.at; if (n > 0) { T.acts.splice(0, n); T.at += n; } }          // what is in this save of the server does not have to be told again
@@ -737,10 +740,10 @@ function remote(s, sure) {                            // a save from the server.
   if (!RU.whole(s)) return; if (s.rev < STORE.rev) { if (!sure) return; STORE.rev = s.rev; } heard(s); if (STORE.pending && !STORE.pending.tab && STORE.pending.rev > s.rev) return; STORE.pending = s; if (STORE.booted && idleNow()) adoptPending(true);
 }
 function adoptPending(refresh) {                      // takes the save that is waiting, and does on top of it what the server has not heard of yet. When both agree nobody notices
-  const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D));
+  if (SHOW) return false; const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D));
   put(s); STORE.rev = s.rev; if (s.tab) { if (STORE.uid) STORE.todo = s.todo; } else STORE.todo.acts.forEach(a => RU.run(D, a, a.t)); RU.arrive(D, nowMs()); saveProgress(); if (same(shown(was), shown(D))) return false; if (refresh) { refreshAll(); renderMe(); } return true;
 }
-function takeSave(s) { Object.assign(STORE, { pending: null, old: null, rev: s.rev, todo: newLog() }); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
+function takeSave(s) { SHOW = null; Object.assign(STORE, { pending: null, old: null, rev: s.rev, todo: newLog() }); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
 function alone() { Object.assign(STORE, { uid: null, pending: null, failed: false, todo: newLog() }); RU.fill(D); if (STORE.booted) saveProgress(); }      // no ID any more: this device goes on by itself
 function setClock(server) { const n = server - Date.now(); if (Math.abs(n - clockOffset) > 1500) clockOffset = Math.abs(n) > 1500 ? n : 0; }
 function renderSaveNote() {
@@ -754,10 +757,10 @@ async function bootProgress() {                       // ready once a game is in
   if (good && Number.isFinite(d.off)) clockOffset = d.off;
   if (m) {
     STORE.uid = m.id;
-    if (good && d.uid === m.id) { put(d); STORE.rev = d.rev; const T = d.todo; if (T && typeof T.log === 'string' && Number.isInteger(T.at) && Array.isArray(T.acts)) STORE.todo = T; STORE.booted = true; NET.look().catch(() => {}); return; }
+    if (good && d.uid === m.id) { put(d); STORE.rev = d.rev; const T = d.todo; if (T && typeof T.log === 'string' && Number.isInteger(T.at) && Array.isArray(T.acts)) STORE.todo = T; STORE.booted = true; NET.look(true).catch(() => {}); return; }
     if (old && (!old.uid || old.uid === m.id)) STORE.old = old;
     const note = setTimeout(() => { $('#loading').textContent = 'Waiting for the internet. Your game is safe.'; }, 5000);
-    while (STORE.uid && !STORE.pending) { await NET.look().catch(() => {}); if (STORE.uid && !STORE.pending) await wait(4000); }          // the first time with this version, or an empty phone: only the server has the game
+    while (STORE.uid && !STORE.pending) { await NET.look(true).catch(() => {}); if (STORE.uid && !STORE.pending) await wait(4000); }          // the first time with this version, or an empty phone: only the server has the game
     clearTimeout(note); if (STORE.uid) { STORE.old = null; STORE.booted = true; adoptPending(false); return; }
   }
   if (good) { put(d); STORE.rev = d.rev; } else if (old) { put(RU.takeOver(old, nowMs())); STORE.rev = old.rev; } else put(RU.newGame(nowMs()));
@@ -812,7 +815,7 @@ function startNext(pref) {                    // the same kind from the bag if y
   if (pref && !S.nest && INV[pref] > 0) loadEgg(pref, false); else if (P.nest.length) loadEgg(P.nest[0], false, true); else if (bag) loadEgg(bag, false); else showEmpty();
 }
 function refreshAll() {                       // the saved progress changed under us (another device, a reset): redraw everything from it
-  renderTray(); renderFound(); renderPurse(); renderShop(); renderPlay(true); renderClock(true); renderToday(true); renderCafe(true);
+  renderTray(); renderFound(); renderPurse(); renderShop(); renderPlay(true); renderClock(true); renderToday(true); renderCafe(true); WHEEL.paint(true);
   if (S.preview) updateTray(); else startNext(S.rar);
   guideShow();
 }
@@ -954,7 +957,7 @@ function reveal(view) {                         // view: a character from the al
   stageEl.classList.add('popup'); document.body.classList.add('lock'); stageEl.setAttribute('role', 'dialog'); stageEl.setAttribute('aria-modal', 'true'); requestAnimationFrame(fit);
   $('#npName').textContent = c.name; const p = $('#npPill'); p.textContent = RAR[ri].name; p.className = 'pill ' + c.r; np.hidden = true; np.classList.remove('out'); void np.offsetWidth; np.hidden = false;
   $('#rvName').textContent = c.name; $('#rvPill').textContent = RAR[ri].name; $('#rvPill').className = 'pill ' + c.r; $('#rvLore').textContent = c.kind + '. ' + c.lore;
-  const rn = $('#rvNew'); rn.textContent = S.preview ? 'Test egg' : S.isNew ? 'New' : '+' + crumbTxt(S.gotCrumbs || 0); rn.hidden = S.view; syncLv();
+  const rn = $('#rvNew'); rn.innerHTML = S.preview ? 'Test egg' : SHOW ? 'Just a show' : S.isNew ? 'New' : CRUMB + '+' + crumbTxt(S.gotCrumbs || 0); rn.classList.toggle('new', S.preview || S.isNew); rn.hidden = S.view; $('#shareBtn').hidden = !!SHOW; syncLv();
   $('#closeBtn').hidden = false; $('#revealBar').hidden = true; setHint(''); setGlow(1); setSteps(); syncAct(); AU.pop(); AU.reveal(ri); setTimeout(() => AU.ding(), 140); buzz([30, 40, 60]); setTimeout(() => $('#closeBtn').focus({ preventScroll: true }), 60);
 }
 function syncLv() { const b = $('#lvBtn'), c = S.ch; b.hidden = !(S.view && c && FOUND[c.id]); $('#dressBtn').hidden = b.hidden || !isOpen('clothes'); if (!c) return; if (!b.hidden) b.innerHTML = lvOf(c.id) < LV.max ? 'Level up<span class="cost">' + CRUMB + lvCost(c) + '<span class="sr"> in crumbs</span></span>' : 'Top level'; $('#rvPill').textContent = RAR[RI[c.r]].name + (lvOf(c.id) > 1 ? ', level ' + lvOf(c.id) : ''); }
@@ -1039,7 +1042,7 @@ function chat(id) {                                   // the usual line, a hint 
 function showFriends(p, then) {                       // only now the pair counts as found
   act({ a: 'pals', id: p.id }); renderCafe(true);
   const pay = p.ids.reduce((a, id) => a + payOf(id, C.jobs), 0), was = p.ids.reduce((a, id) => a + wageOf(id), 0); dlgDone = then || null; AU.reveal(3); buzz([20, 30, 40]); if (ROOM) ROOM.cheer();
-  openDlg('Best friends', '<div class="win"><div class="du-team pals">' + p.ids.map(id => '<img alt="" src="' + shot(CH[id]) + '">').join('<b aria-hidden="true">♥</b>') + '</div><h3>Best friends!</h3><p><b>' + CH[p.ids[0]].name + ' and ' + CH[p.ids[1]].name + '</b><br>' + p.title + '</p><p>Together they earn ' + cents(pay) + ' Kaudi an hour instead of ' + was + '.</p><button class="btn primary" type="button" id="dClose">Lovely</button></div>');
+  openDlg(pairName(p), '<div class="win"><div class="du-team duo">' + p.ids.map(id => '<img alt="" src="' + shot(CH[id]) + '">').join('<b aria-hidden="true">' + signOf(p) + '</b>') + '</div><h3>' + pairName(p) + '!</h3><p><b>' + CH[p.ids[0]].name + ' and ' + CH[p.ids[1]].name + '</b><br>' + p.title + '</p><p>Together they earn ' + cents(pay) + ' Kaudi an hour instead of ' + was + '.</p><button class="btn primary" type="button" id="dClose">' + (p.love ? 'Lovely' : 'Nice') + '</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
 }
 function cafeTap(x, y) {
@@ -1060,14 +1063,14 @@ function renderCafe(force) {
   $('#tillWhy').textContent = !w ? 'Open an egg, and whoever is inside starts working here.' : full ? 'The till is full. Collect it so your team can keep earning.' : 'Full in ' + left + ' (hours:minutes). Your team keeps earning while you are away.';
   $('#tillBar').style.setProperty('--w', Math.round(used / TILL_MS * 100) + '%'); const b = $('#tillBtn'); b.disabled = n < 1; b.innerHTML = n < 1 ? 'Earning Kaudi' : 'Collect&nbsp;' + money(n);
   if (!jobsChanged) return;
-  $('#jobs').innerHTML = JOBS.map((j, i) => { const c = C.jobs[i] && CH[C.jobs[i]]; return '<li><button type="button" data-job="' + i + '"><span class="face"' + (c ? ' style="background:' + RAR[RI[c.r]].hex + '"><img alt="" src="' + shot(c) + '">' : '>+') + '</span><span><b>' + j + '</b><small>' + (c ? c.name + (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.includes(friendOf(c.id)) ? ' <em class="pal">♥ with ' + CH[friendOf(c.id)].name + '</em>' : '') : 'Nobody yet') + '</small></span>' + (c ? '<span class="cost">' + COIN + payOf(c.id, C.jobs) + '<small>/h</small></span>' : '<span></span>') + '</button></li>'; }).join('');
-  const best = payTeam(bestTeam(FOUND, X.friends)); $('#friendSub').textContent = 'Best friends found: ' + X.friends.length + ' of ' + PALS.length + '. They earn ' + Math.round(CFG.friendBonus * 100) + '% more while both are working. Tap someone in the café, they may drop a hint.'; $('#bestBtn').disabled = best <= w; $('#bestBtn').textContent = best <= w ? 'Your best team is working' : 'Send in the best team';
+  $('#jobs').innerHTML = JOBS.map((j, i) => { const c = C.jobs[i] && CH[C.jobs[i]]; return '<li><button type="button" data-job="' + i + '"><span class="face"' + (c ? ' style="background:' + RAR[RI[c.r]].hex + '"><img alt="" src="' + shot(c) + '">' : '>+') + '</span><span><b>' + j + '</b><small>' + (c ? c.name + (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.includes(friendOf(c.id)) ? ' <em class="pal">' + signOf(palOf(c.id)) + ' with ' + CH[friendOf(c.id)].name + '</em>' : '') : 'Nobody yet') + '</small></span>' + (c ? '<span class="cost">' + COIN + payOf(c.id, C.jobs) + '<small>/h</small></span>' : '<span></span>') + '</button></li>'; }).join('');
+  const best = payTeam(bestTeam(FOUND, X.friends)); const met = love => PALS.filter(p => !p.love === !love && X.friends.includes(p.id)).length; $('#friendSub').textContent = 'Best friends found: ' + met(false) + ' of ' + PALS.filter(p => !p.love).length + (met(true) ? ', and one pair in love' : '') + '. They earn ' + Math.round(CFG.friendBonus * 100) + '% more while both are working. Tap someone in the café, they may drop a hint.'; $('#bestBtn').disabled = best <= w; $('#bestBtn').textContent = best <= w ? 'Your best team is working' : 'Send in the best team';
   if (ROOM) roomSync();
 }
 function pickWorker(i) {
   const L = CHARS.filter(c => FOUND[c.id]).sort((a, b) => RI[b.r] - RI[a.r]), now = C.jobs[i];
   if (!L.length) { toast('Open an egg first to meet someone'); return; }
-  openDlg(JOBS[i], '<div class="panel-head"><h3>' + JOBS[i] + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="alb-grid pickers">' + L.map(c => { const j = C.jobs.indexOf(c.id); return '<button class="alb" type="button" data-w="' + c.id + '" aria-pressed="' + (j === i) + '" style="background:' + RAR[RI[c.r]].hex + ';color:#3A1C12"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span><small>' + (j === i ? 'Works here' : j >= 0 ? 'Swap' : (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.some((id, k) => k !== i && id === friendOf(c.id)) ? '♥ ' : '') + CFG.wage[c.r] + ' an hour') + '</small></button>'; }).join('') + '</div>' + (now ? '<button class="btn" type="button" id="dRest">Give ' + CH[now].name + ' a rest</button>' : ''));
+  openDlg(JOBS[i], '<div class="panel-head"><h3>' + JOBS[i] + '</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="alb-grid pickers">' + L.map(c => { const j = C.jobs.indexOf(c.id); return '<button class="alb" type="button" data-w="' + c.id + '" aria-pressed="' + (j === i) + '" style="background:' + RAR[RI[c.r]].hex + ';color:#3A1C12"><img alt="" src="' + shot(c) + '"><span>' + c.name + '</span><small>' + (j === i ? 'Works here' : j >= 0 ? 'Swap' : (X.friends.includes((palOf(c.id) || {}).id) && C.jobs.some((id, k) => k !== i && id === friendOf(c.id)) ? signOf(palOf(c.id)) + ' ' : '') + CFG.wage[c.r] + ' an hour') + '</small></button>'; }).join('') + '</div>' + (now ? '<button class="btn" type="button" id="dRest">Give ' + CH[now].name + ' a rest</button>' : ''));
   onDlg('#dClose', () => dlg.close()); onDlg('#dRest', () => { setJob(i, null); dlg.close(); });
   dlgB.querySelector('.pickers').addEventListener('click', e => { const b = e.target.closest('[data-w]'); if (!b) return; if (b.dataset.w !== now) setJob(i, b.dataset.w); dlg.close(); if (cafeOn() && ROOM) say3d(b.dataset.w); });
 }
@@ -1101,28 +1104,29 @@ function askGuest() {
   onDlg('#vGo', () => {
     if (pick.length < v.need) return; if (fits(v, pick)) { guestHappy(v, pick); return; }
     AU.bad(); buzz(20); const good = v.pals ? [] : pick.filter(id => okFor(v, id)), names = pick.map(id => CH[id].name);
-    say(v.pals ? names.join(' and ') + ' are lovely, but not best friends.' : good.length ? CH[good[0]].name + ' is just right! But ' + CH[pick.find(id => !good.includes(id))].name + ' is not what I am looking for.' : 'Hmm, neither ' + names.join(' nor ') + '.', v.ask + ' I am here ' + (weekLeft() === 1 ? 'until tonight.' : 'for ' + weekLeft() + ' more days.'), 'no'); pick = good; draw(); dlg.scrollTop = 0;
+    say(v.pals ? names.join(' and ') + ' are both nice, but not best friends.' : good.length ? CH[good[0]].name + ' is just right! But ' + CH[pick.find(id => !good.includes(id))].name + ' is not what I am looking for.' : 'Hmm, neither ' + names.join(' nor ') + '.', v.ask + ' I am here ' + (weekLeft() === 1 ? 'until tonight.' : 'for ' + weekLeft() + ' more days.'), 'no'); pick = good; draw(); dlg.scrollTop = 0;
   });
 }
 function guestHappy(v, pick) {
-  const r = act({ a: 'guest', l: pick }), fresh = r.fresh; if (!r.ok) { dlg.close(); return; } renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
+  const r = act({ a: 'guest', l: pick }), fresh = r.fresh; if (!r.ok) { dlg.close(); return; } renderPurse(); renderFound(); renderGuest(true); AU.reveal(3); buzz([20, 30, 40]);
   dlgDone = () => { if (fresh) { setTab('cafe'); if (ROOM) ROOM.cheer(); AU.ding(); } };
-  openDlg('Thank you', '<div class="win"><div class="du-team pals three">' + '<img alt="" src="' + shot(CH[pick[0]]) + '"><img alt="" src="' + shot(v) + '"><img alt="" src="' + shot(CH[pick[1]]) + '"></div><h3>' + v.name + ' is happy!</h3><p>' + (fresh ? v.thanks : 'You did it again! Your café already has everything I own, so take these.') + '</p><p class="lv-new"><b>' + (fresh ? 'New: ' + v.gives : '+' + crumbTxt(CFG.guestCrumbs)) + '</b></p><button class="btn primary" type="button" id="dClose">' + (fresh ? 'See it in the café' : 'Thank you') + '</button></div>');
+  openDlg('Thank you', '<div class="win"><div class="du-team duo three">' + '<img alt="" src="' + shot(CH[pick[0]]) + '"><img alt="" src="' + shot(v) + '"><img alt="" src="' + shot(CH[pick[1]]) + '"></div><h3>' + v.name + ' is happy!</h3><p>' + (fresh ? v.thanks : 'You did it again! Your café already has everything I own, so take these.') + '</p>' + (fresh ? '<p class="lv-new"><b>New: ' + v.gives + '</b></p>' : '<ul><li>' + CRUMB + crumbTxt(CFG.guestCrumbs) + '</li></ul>') + '<button class="btn primary" type="button" id="dClose">' + (fresh ? 'See it in the café' : 'Thank you') + '</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
 }
 
-/* ---------- the guided start: only for a brand new game. Even steps open an egg, odd steps happen in the café.
-   0 first egg in the dark, 1 the lights go on, 2 an egg that changes colour, 3 a first game, 4 third egg, 5 the torn photo, 9 over ---------- */
+/* ---------- the tutorial: a new game starts with it. Even steps open an egg, odd steps happen in the café.
+   0 first egg in the dark, 1 the lights go on, 2 an egg that changes colour, 3 a first game, 4 third egg, 5 the torn photo, 9 over.
+   Whoever leaves too early can go back to where it stopped, with the same eggs (canBack in rules.js). Everybody else can watch it again as a show, in a pretend game ---------- */
 const guideOn = () => X.g < 9, wait = ms => new Promise(r => setTimeout(r, ms));
 const guideHint = () => ({ 0: 'Peel me', 2: 'Peel slowly. My foil can change colour!', 4: 'One more. Who is it this time?' })[X.g] || '';
-let guideRun = 0;                                     // goes up whenever the step changes, so an old scene stops by itself
+let guideRun = 0, leftAt = 0;                         // guideRun goes up whenever the step changes, so an old scene stops by itself. leftAt: the step somebody left the tutorial at
 function guideTo(n) { act({ a: 'step', g: n }); guideShow(); }
 function guideCard(title, text, label, fn) {
   $('#guideT').textContent = title; $('#guideP').textContent = text; const b = $('#guideBtn'); b.textContent = label; b.onclick = () => { AU.unlock(); fn(); }; $('#guide').hidden = false; b.focus({ preventScroll: true });
 }
 function guideShow() {                                // puts the screen in the state of the saved step, also after a reload
-  const run = ++guideRun, on = guideOn(), b = document.body; $('#guide').hidden = true; $('#skipBtn2').hidden = !on; stageEl.classList.remove('lit');
-  b.classList.toggle('dim', X.g < 2); if (on) b.dataset.guide = X.g; else delete b.dataset.guide;
+  const run = ++guideRun, on = guideOn(), b = document.body, leave = $('#skipBtn2'); $('#guide').hidden = true; $('#tutPanel').hidden = !RU.canBack(D); leave.hidden = !on; leave.textContent = SHOW ? 'Back to my café' : 'Skip tutorial'; stageEl.classList.remove('lit');
+  b.classList.toggle('dim', X.g < 2); if (on) b.dataset.guide = X.g; else delete b.dataset.guide; fitBar();
   if (!on || S.st === 'reveal') return;
   if (X.g % 2 === 0) { if (!totalEggs() || lockInfo()) { guideEnd(); return; } setTab('eggs'); if (idleNow()) startNext(); return; }
   const team = C.jobs.filter(Boolean); if (!team.length) { guideEnd(); return; } setTab('cafe'); guideScene(X.g, team, () => run === guideRun);
@@ -1142,54 +1146,101 @@ async function guideScene(step, team, still) {
   }
 }
 function guidePhoto() {                               // the reason to keep opening eggs
-  const lost = ['takku', 'ary'].filter(id => !FOUND[id]), half = (id, side) => '<i class="' + side + (FOUND[id] ? '' : ' lost') + '"><img alt="" src="' + shot(CH[id]) + '"></i>';
+  const met = SHOW ? SHOW.found : FOUND, lost = ['takku', 'ary'].filter(id => !met[id]), half = (id, side) => '<i class="' + side + (met[id] ? '' : ' lost') + '"><img alt="" src="' + shot(CH[id]) + '"></i>';
   if (dlg.open) return; dlgDone = guideEnd;
   openDlg('A torn photo', '<div class="win"><div class="photo" role="img" aria-label="A torn photo of Takku and Ary">' + half('takku', 'l') + half('ary', 'r') + '</div><h3>' + (lost.length === 2 ? 'They are still out there' : lost.length ? CH[lost[0]].name + ' is still out there' : 'Together again') + '</h3><p>Takku and Ary ran this café, until their chocolate machine went pop and wrapped everyone in an egg. ' + (lost.length ? 'Any egg in your nest could be the one.' : 'You found them both!') + '</p><button class="btn primary" type="button" id="dClose">' + (lost.length ? 'I will find them' : 'Lovely') + '</button></div>');
   onDlg('#dClose', () => dlg.close()).focus();
 }
-function guideEnd() { if (!guideOn()) return; const all = X.g === 5; guideTo(9); setTab(document.body.dataset.tab); toast(all && giftReady() ? 'Your first daily gift is waiting under Nest' : 'Your café is yours now'); }
+function guideEnd() {
+  if (!guideOn()) return; if (SHOW) { endShow(); return; } const all = X.g === 5; leftAt = X.g; guideTo(9); setTab(document.body.dataset.tab);
+  if (RU.canBack(D)) toast('You left the tutorial', 'Go back', tutorial); else toast(all && giftReady() ? 'Your first daily reward is waiting on the clipboard' : 'Your café is yours now');
+}
+function tutorial() {                                 // back to where it stopped, even into a half open egg, or once more as a show
+  if (guideOn()) return; dlg.close(); if (act({ a: 'back', g: leftAt }).ok) { guideShow(); return; }
+  openDlg('The tutorial', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Watch the tutorial again</h3><p>You get a pretend café and three pretend eggs, like on the first day. Your own game waits for you and does not change. You can stop at any time.</p><div class="dlg-foot"><button class="btn primary" type="button" id="dGo">Start</button><button class="btn" type="button" id="dClose">Not now</button></div></div>');
+  onDlg('#dClose', () => dlg.close()); onDlg('#dGo', () => { dlg.close(); startShow(); }).focus();
+}
+function startShow() {
+  if (SHOW || guideOn() || S.st === 'reveal') return; adoptPending(false); SHOW = JSON.parse(JSON.stringify(D)); put(RU.newGame(nowMs())); P.nest[1] = 'rare'; D.q.h.fill(0); S.preview = false; refreshAll(); renderMe();          // a second egg that changes its colour twice, and no chest that would only be pretend
+}
+function endShow() {                                  // at the end or in the middle: the real game comes back as it was, with what the server said meanwhile
+  put(SHOW); SHOW = null; S.news = null; bubT = 0; if (!STORE.uid) RU.fill(D); RU.arrive(D, nowMs()); adoptPending(false); saveProgress(); if (S.st === 'reveal') closeReveal();
+  refreshAll(); renderMe(); setTab(Object.keys(FOUND).length ? 'cafe' : 'eggs'); toast('Back in your café. Everything is as you left it');
+}
 
 /* ---------- purse, mini games, shop, chests, album ---------- */
 const COIN = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><ellipse cx="12" cy="12" rx="8" ry="10" fill="#FFF1D6" stroke="#3A1C12" stroke-width="2.4"/><path d="M12 4.500c-2 3-2 12 0 15" fill="none" stroke="#3A1C12" stroke-width="2.200" stroke-linecap="round"/><path d="M8 8h2.600M7.300 12h3M8 16h2.600M13.500 8H16M13.500 12h3.200M13.500 16H16" stroke="#C98A3A" stroke-width="1.800" stroke-linecap="round"/></svg>';
 const GEM = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M7 3.500h10l5 6L12 21 2 9.500Z" fill="#B58CFF" stroke="#3A1C12" stroke-width="2.400" stroke-linejoin="round"/><path d="M2.500 9.500h19M7.500 9.500 12 20l4.500-10.500L12 4Z" fill="#E6D4FF" stroke="#3A1C12" stroke-width="1.600" stroke-linejoin="round"/></svg>';
 const CHEST = '<svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><path d="M5 22c0-9 5-14 12-14h14c7 0 12 5 12 14Z" fill="#D9793A" stroke="#3A1C12" stroke-width="3" stroke-linejoin="round"/><rect x="5" y="22" width="38" height="19" rx="3" fill="#B45F28" stroke="#3A1C12" stroke-width="3"/><path d="M14 9v32M34 9v32" stroke="#FFC93C" stroke-width="4"/><rect x="19" y="18" width="10" height="11" rx="2.500" fill="#FFC93C" stroke="#3A1C12" stroke-width="3"/></svg>';
-const CRUMB = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g fill="#B27648" stroke="#3A1C12" stroke-width="2.2" stroke-linejoin="round"><path d="M4 9l6-5 5 3-1 6-7 1Z"/><path d="M14 15l5-2 3 4-4 4-5-2Z"/><path d="M4 18l3-1 2 2-2 3-3-1Z"/></g></svg>';
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 21C5 16.500 2 12.500 2 8.500a5.300 5.300 0 0 1 10-2.300A5.300 5.300 0 0 1 22 8.500c0 4-3 8-10 12.500Z" fill="#FF5A4E" stroke="#3A1C12" stroke-width="2.400" stroke-linejoin="round"/></svg>';
+const inSvg = s => s.slice(s.indexOf('>') + 1, -6), GEM_HEART = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><g transform="translate(-1 -1.500) scale(.78)">' + inSvg(GEM) + '</g><g transform="translate(9 9.300) scale(.64)">' + inSvg(HEART) + '</g></svg>';          // where a Gem and a Heart come together
+/* the sign of a pair, see SUP.friends in characters.js: the heart is for Takku and Ary only, everybody else is friends. Hearts to collect are for the two of them as well: they buy the egg they are in */
+const LOVE_SIGN = HEART.replace('<svg ', '<svg class="sign love" ');
+const PAL_SIGN = '<svg class="sign" viewBox="0 0 42 24" aria-hidden="true" focusable="false"><g stroke="#3A1C12" stroke-width="2.400" stroke-linecap="round"><circle cx="29.500" cy="12" r="10" fill="#8CCBFF"/><circle cx="12.500" cy="12" r="10" fill="#FFAA5C"/><path d="M8.500 13.800q4 5 8 0M26 13.800q4 5 8 0" fill="none"/></g><g fill="#3A1C12"><circle cx="9.200" cy="9.500" r="1.500"/><circle cx="15.800" cy="9.500" r="1.500"/><circle cx="26.700" cy="9.500" r="1.500"/><circle cx="33.300" cy="9.500" r="1.500"/></g></svg>';
+const CRUMB = '<svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12.200 4.500a8.700 8.700 0 1 0 8 8 3.300 3.300 0 0 1-4-3.100 3.500 3.500 0 0 1-4-4.900Z" fill="#D9934E" stroke="#3A1C12" stroke-width="2.300" stroke-linejoin="round"/><path d="M16.300 2.800l3-.800 1.600 2.300-1.800 2.200-2.800-.900Z" fill="#D9934E" stroke="#3A1C12" stroke-width="1.900" stroke-linejoin="round"/><g fill="#5E2F17"><circle cx="8.200" cy="9.600" r="1.500"/><circle cx="8.400" cy="15.400" r="1.500"/><circle cx="14" cy="15.600" r="1.500"/></g><circle cx="22" cy="8.300" r="1.100" fill="#3A1C12"/></svg>';      // a bitten cookie and what fell off
 const num = n => n.toLocaleString('en-US');
-const money = n => '<span class="cost">' + COIN + num(n) + '<span class="sr"> Kaudi</span></span>', gems = n => '<span class="cost">' + GEM + num(n) + '<span class="sr"> Gems</span></span>';
+const money = n => '<span class="cost">' + COIN + num(n) + '<span class="sr"> Kaudi</span></span>', gems = n => '<span class="cost">' + GEM + num(n) + '<span class="sr"> Gems</span></span>', hearts = n => '<span class="cost">' + HEART + num(n) + '<span class="sr"> Hearts</span></span>';
+const gemTxt = (n, h) => n + (n === 1 ? ' Gem' : ' Gems') + (h ? ' and ' + h + (h === 1 ? ' Heart' : ' Hearts') : '');
+/* how far the player is on the way to Takku or Ary, with a line below that says how to get there */
+const HEART_WHY = 'You only get Hearts by playing: from daily rewards, the daily wheel and playing ' + CFG.weekDays + ' days a week. Nobody can buy them or give them away.';
+const heartBox = why => { const n = CFG.specialHearts, h = W.hearts; return '<div class="hearts">' + HEART + '<div><b>' + num(h) + (h < n ? ' of ' + n : '') + ' Hearts</b><div class="bar" aria-hidden="true"><i style="width:' + Math.min(100, Math.floor(h / n * 100)) + '%"></i></div></div><small>' + why + '</small></div>'; };
 const FACES = RAR.map(r => ({ name: r.name + ' egg', svg: eggSvg(r.id) })).concat([{ name: 'Kaudi', svg: COIN }, { name: 'Gem', svg: GEM }, { name: 'Chest', svg: CHEST }]);
 const randInt = RU.randInt;
 const totalEggs = () => P.nest.length + RAR.reduce((a, r) => a + (INV[r.id] || 0), 0);
 
-let toastT = 0;
-function toast(s) { const t = $('#toast'); t.textContent = s; t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('on'), 2600); }
+let toastT = 0, asking = false;                       // asking: a message with a button is on, so nothing that comes by itself may take its place
+function toast(s, label, fn) {                        // label and fn: with a button, time enough to press it, and at the top of the picture, close to where the finger just was
+  const t = $('#toast'), off = () => { asking = false; t.classList.remove('on'); }; asking = !!label; t.textContent = s; if (label) { const b = document.createElement('button'); b.className = 'btn'; b.type = 'button'; b.textContent = label; b.onclick = () => { off(); AU.unlock(); fn(); }; t.append(b); }
+  const r = stageEl.getBoundingClientRect(); Object.assign(t.style, label ? { left: (r.left + r.width / 2) / innerWidth * 100 + '%', top: Math.max(8, r.top + 12) + 'px', bottom: 'auto' } : { left: '', top: '', bottom: '' }); t.classList.add('on'); clearTimeout(toastT); toastT = setTimeout(off, label ? 8000 : 2600);
+}
 function setTab(name) {
   document.body.dataset.tab = name; document.querySelectorAll('.view').forEach(v => { v.hidden = v.dataset.view !== name; });
   document.querySelectorAll('#tabs button').forEach(b => { if (b.dataset.tab === name) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
-  if (name === 'album') renderFound(); if (name === 'shop') renderShop(); window.scrollTo(0, 0); stageMode(); fit(); if (name === 'cafe') { renderCafe(true); renderGuest(false); }
+  if (name === 'album') renderFound(); if (name === 'shop') renderShop(); window.scrollTo(0, 0); stageMode(); fit(); NET.pals.place(); if (name === 'cafe') { renderCafe(true); renderGuest(false); }
 }
-function renderPurse() { $('#purseK').innerHTML = COIN + num(W.kaudi) + '<span class="sr"> Kaudi</span>'; $('#purseG').innerHTML = GEM + num(W.gems) + '<span class="sr"> Gems</span>'; }
+function renderPurse() {
+  $('#purseK').innerHTML = COIN + num(W.kaudi) + '<span class="sr"> Kaudi</span>'; $('#purseG').innerHTML = GEM + num(W.gems) + '<span class="sr"> Gems</span>'; $('#purseC').innerHTML = CRUMB + num(X.crumbs) + '<span class="sr"> crumbs</span>'; fitBar();
+}
+/* the bar at the top stays on one line. When it gets too long for the screen it takes the first of these steps that is enough, see the end of "installing" in style.css. The last one gives the purse a line of its own */
+const barEl = $('.top'), BAR_FIT = ['', 't-word', 't-word t-snug', 't-word t-snug t-logo', 't-word t-snug t-logo t-btn', 't-word t-snug t-logo t-btn t-small', 't-word t-two']; let barSig = '';
+function fitBar() {
+  const sig = [document.documentElement.clientWidth, document.body.dataset.guide, !!SHOW, $('#installBtn').hidden, num(W.kaudi).length, num(W.gems).length, num(X.crumbs).length].join('|'); if (sig === barSig) return; barSig = sig;
+  for (const k of BAR_FIT) { barEl.className = 'top ' + k; if (barEl.scrollWidth <= barEl.clientWidth) break; }
+}
 function afterChange() {                              // eggs or money changed: redraw everything that shows them
   renderPurse(); renderShop(); updateTray(); renderClock(true); renderPlay(true); renderToday(true); renderCafe(true); if (S.st === 'empty' && totalEggs() > 0) startNext();
 }
 
-/* ---------- today: one gift a day and three missions ---------- */
-const crumbTxt = n => num(n) + (n === 1 ? ' crumb' : ' crumbs');
+/* ---------- today: one reward a day, three tasks and the daily wheel, together on a clipboard. In the code the reward is called gift and a task mission ---------- */
+const crumbTxt = n => num(n) + (n === 1 ? ' crumb' : ' crumbs'), crumbTag = n => '<span class="crumbs"><b>' + CRUMB + crumbTxt(n) + '</b></span>';
 const today = () => dayKey(nowMs()), giftReady = () => today() > X.giftDay;
 const mCount = m => { const v = RU.soFar(D, nowMs(), m.what); return m.what === 'kinds' && v ? v.length : v; }, mDone = id => X.mDay >= today() && X.done.includes(id);
-const giftPic = g => (g.egg ? eggSvg(g.egg) : g.gems ? GEM : COIN), giftTxt = g => (g.egg ? RAR[RI[g.egg]].name + ' egg' : g.gems ? g.gems + (g.gems === 1 ? ' Gem' : ' Gems') : g.kaudi + ' Kaudi');
+const giftPic = g => (g.egg ? eggSvg(g.egg) : g.hearts ? GEM_HEART : g.gems ? GEM : COIN), giftTxt = g => (g.egg ? RAR[RI[g.egg]].name + ' egg' : g.gems ? gemTxt(g.gems, g.hearts) : g.kaudi + ' Kaudi');
 function takeGift() {
   const r = act({ a: 'gift' }), g = r.gift; if (!r.ok) { renderToday(true); return; } afterChange(); AU.unlock(); AU.pop(); AU.reveal(2); buzz([20, 30, 40]);
-  openDlg('Daily gift', '<div class="win"><div class="giftpic">' + giftPic(g) + '</div><h3>' + giftTxt(g) + '</h3><p>Come back tomorrow for the next one. Missing a day never resets your gifts.</p><button class="btn primary" type="button" id="dClose">Nice</button></div>'); onDlg('#dClose', () => dlg.close()).focus();
+  openDlg('Daily reward', '<div class="win"><div class="giftpic">' + giftPic(g) + '</div><h3>' + giftTxt(g) + '</h3><p>' + (g.egg ? 'It waits in your bag under Nest. ' : '') + 'Come back tomorrow for the next one. Missing a day never resets your rewards.</p><button class="btn primary" type="button" id="dClose">Nice</button></div>'); onDlg('#dClose', () => { dlg.close(); openDaily(); }).focus();
+}
+function openDaily() {
+  AU.unlock(); if (dlg.open) return;
+  openDlg('Today', '<div class="cb"><svg class="cb-clip" viewBox="0 0 132 44" aria-hidden="true" focusable="false"><path d="M44 18V13C44 6 54 3 66 3s22 3 22 10v5" fill="#FFDB74" stroke="#3A1C12" stroke-width="4"/><circle cx="66" cy="13" r="4.500" fill="#7B4528" stroke="#3A1C12" stroke-width="3"/><rect x="3" y="18" width="126" height="22" rx="8" fill="#FFC93C" stroke="#3A1C12" stroke-width="4"/><path d="M12 25h108" stroke="#FFF3B0" stroke-width="4" stroke-linecap="round"/></svg>'
+    + '<div class="panel-head"><h3>Today</h3><button class="btn quiet" type="button" id="dClose">Close</button></div>'
+    + '<section aria-labelledby="giftH"><div class="panel-head"><h4 id="giftH">Daily reward</h4><span class="pill" id="giftPill"></span></div><ol class="gifts" id="gifts" aria-label="Daily rewards"></ol><button class="btn primary" id="giftBtn" type="button"></button></section>'
+    + '<section aria-labelledby="missionH"><div class="panel-head"><h4 id="missionH">Daily tasks</h4><span class="pill" id="missionPill"></span></div><ul class="missions" id="missions" aria-label="Daily tasks"></ul><p class="sub week" id="missionSub"></p><p class="sub week" id="weekSub"></p></section>'
+    + '<section aria-labelledby="wheelH"><div class="panel-head"><h4 id="wheelH">Daily wheel</h4><span class="pill" id="wheelPill" hidden></span></div>' + WHEEL.part() + '</section></div>');
+  onDlg('#dClose', () => dlg.close()); onDlg('#giftBtn', takeGift); ['#wheelPic', '#wheelBtn'].forEach(s => onDlg(s, () => WHEEL.open(openDaily)));
+  renderToday(true); WHEEL.paint(true); (giftReady() ? $('#giftBtn') : $('#dClose')).focus({ preventScroll: true }); dlg.scrollTop = 0;
 }
 let todaySig = '';
-function renderToday(force) {
-  const rdy = giftReady(), sig = [today(), rdy, X.gift, X.opens, X.wins, X.kinds.length, X.done.length, X.wDays, X.week].join('|'); if (!force && sig === todaySig) return; todaySig = sig;
-  const n = CFG.gifts.length, at = rdy ? X.gift % n : (X.gift - 1) % n;           // the row stays on today's gift until tomorrow
+function renderToday(force) {                         // the number on the clipboard's button, and what stands on the clipboard while it is open
+  const rdy = giftReady(), spin = WHEEL.ready(), sig = [today(), rdy, spin, X.gift, X.opens, X.wins, X.kinds.length, X.done.length, X.wDays, X.week].join('|'); if (!force && sig === todaySig) return; todaySig = sig;
+  const c = rdy + spin, fab = $('#dayFab'), em = fab.lastElementChild; fab.hidden = false; em.hidden = !c; em.textContent = c; fab.setAttribute('aria-label', 'Today: daily reward, daily tasks and daily wheel' + (c ? ', ' + c + ' waiting for you' : '')); if (!$('#gifts')) return;
+  const n = CFG.gifts.length, at = rdy ? X.gift % n : (X.gift - 1) % n;           // the row stays on today's reward until tomorrow
   $('#gifts').innerHTML = CFG.gifts.map((g, i) => '<li class="' + (i < at || (i === at && !rdy) ? 'got' : i === at ? 'now' : '') + '">' + giftPic(g) + '<span>' + giftTxt(g) + '</span></li>').join('');
-  const b = $('#giftBtn'); b.disabled = !rdy; b.textContent = rdy ? "Take today's gift" : 'Next gift tomorrow';
-  $('#missions').innerHTML = CFG.missions.map(m => '<li class="' + (mDone(m.id) ? 'got' : '') + '"><b>' + m.text + '</b><span>' + (mDone(m.id) ? 'Done' : Math.min(m.goal, mCount(m)) + ' of ' + m.goal) + '</span>' + money(m.kaudi) + '</li>').join('');
-  $('#missionSub').textContent = mDone('all') ? 'All done for today. New missions at midnight.' : 'Finish all three for ' + crumbTxt(CFG.missionBonusCrumbs) + ' extra.';
-  const wd = X.week === weekKey() ? X.wDays : 0; $('#weekSub').innerHTML = GEM + (wd >= CFG.weekDays ? 'You played ' + CFG.weekDays + ' days this week and got ' + CFG.weekGems + ' Gems.' : 'Play on ' + CFG.weekDays + ' days this week for ' + CFG.weekGems + ' Gems. ' + wd + ' of ' + CFG.weekDays + ' so far.');
+  const b = $('#giftBtn'), gp = $('#giftPill'), mp = $('#missionPill'), done = CFG.missions.filter(m => mDone(m.id)).length; b.disabled = !rdy; b.textContent = rdy ? "Take today's reward" : 'Next reward tomorrow'; gp.textContent = rdy ? 'Ready' : 'Taken'; gp.className = 'pill ' + (rdy ? 'ready' : 'none');
+  mp.textContent = done + ' of ' + CFG.missions.length; mp.className = 'pill ' + (done === CFG.missions.length ? 'ready' : 'none');
+  $('#missions').innerHTML = CFG.missions.map(m => { const d = mDone(m.id); return '<li class="' + (d ? 'got' : '') + '"><i aria-hidden="true">' + (d ? '✓' : '') + '</i><b>' + m.text + '</b><span>' + (d ? 'Done' : Math.min(m.goal, mCount(m)) + ' of ' + m.goal) + '</span>' + money(m.kaudi) + '</li>'; }).join('');
+  $('#missionSub').innerHTML = CRUMB + (mDone('all') ? 'All done, you got ' + crumbTxt(CFG.missionBonusCrumbs) + ' extra. New tasks at midnight.' : 'Finish all three for ' + crumbTxt(CFG.missionBonusCrumbs) + ' extra.');
+  const wd = X.week === weekKey() ? X.wDays : 0; $('#weekSub').innerHTML = GEM_HEART + (wd >= CFG.weekDays ? 'You played ' + CFG.weekDays + ' days this week and got ' + gemTxt(CFG.weekGems, CFG.weekHearts) + '.' : 'Play on ' + CFG.weekDays + ' days this week for ' + gemTxt(CFG.weekGems, CFG.weekHearts) + '. ' + wd + ' of ' + CFG.weekDays + ' so far.');
 }
 
 /* games are always open. The first wins of the day pay and warm the next egg, after that they are just for fun */
@@ -1243,7 +1294,7 @@ function finishGame(x, id, win) {
   const r = act({ a: 'win', g: id }), paid = r.paid, cut = r.warm, born = r.born > 0, h = r.chest, chest = h && (h.egg ? { svg: eggSvg(h.egg), txt: RAR[RI[h.egg]].name + ' egg' } : { svg: COIN, txt: num(h.kaudi) + ' Kaudi' }), news = newsTxt(r);
   afterChange(); AU.reveal(2); buzz([20, 30, 40]);
   const tour = guideOn(), ready = born && !lockInfo() && !tour, again = !ready && !tour;
-  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + (r.xp ? '<li>+' + r.xp + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>'
+  openDlg('You won', '<div class="win"><h3>You won</h3><ul>' + (paid ? '<li>' + COIN + x.cfg.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (born ? '<li>' + eggSvg('plain') + 'A new egg is in your nest</li>' : cut ? '<li>Next egg ' + mins(x.cfg.warmMinutes) + ' closer</li>' : '') + (r.xp ? '<li>+' + r.xp + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (SHOW ? '<p>This was only the tutorial. In your own café a win pays for real.</p>' : '')
     + (chest ? '<div class="win" id="dChest"><div class="wobble" style="width:96px">' + CHEST + '</div><button class="btn primary" type="button" id="dOpen">Open the chest you found</button></div>' : '')
     + '<div class="dlg-foot">' + (ready ? '<button class="btn primary" type="button" id="dEgg">Open your egg</button>' : again ? '<button class="btn primary" type="button" id="dAgain">Play again</button>' : '') + '<button class="btn' + (tour ? ' primary' : '') + '" type="button" id="dClose">' + (tour ? 'Go on' : 'Close') + '</button></div></div>');
   onDlg('#dOpen', () => { $('#dChest').innerHTML = '<div style="width:72px">' + chest.svg + '</div><b>' + chest.txt + '</b>'; AU.pop(); AU.reveal(3); buzz(40); });
@@ -1264,13 +1315,13 @@ function renderDuel(force) {
   const p = $('#duelPill'), b = $('#duelBtn'); p.hidden = !left; p.textContent = left + (left === 1 ? ' paid win left' : ' paid wins left'); b.disabled = n < 3; b.textContent = n < 3 ? 'Meet 3 characters first' : 'Pick your team';
   $('#duelWhy').textContent = (left ? 'A win pays ' + CFG.duel.kaudi + ' Kaudi. ' : 'You won all ' + CFG.duel.winsPerDay + ' paid duels today. Duel on for fun, they pay again after midnight. ') + 'Win 2 of 3 rounds against a café visitor. Each win brings a cleverer one: next is a ' + LEVELS[duelLevel()].toLowerCase() + '. You never lose anything.';
 }
-function pickTeam(net, go) {                          // net: for a duel against a real player, go: what happens with the team, for a friend who is already there
+function pickTeam(net, go, label) {                   // net: for a duel against a real player, go: what happens with the team, for a friend who is already there, label: what the button for that says
   if (stopGame) return; const L = myCards(), cap = CFG.duel.stars, sug = DU.best(L, bond); if (L.length < 3) return; AU.unlock();
   let T3 = X.team.map(id => L.find(c => c.id === id)).filter(Boolean); if (!DU.legal(T3)) T3 = sug || [];
   openDlg('Pick your team', '<div class="panel-head"><h3>Pick your team</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><p class="sub">Choose 3 cards with at most ' + cap + ' stars together. Each round compares Attack, Defense or Speed. Once per duel you can cheer: it adds a tenth of the card\'s HP. Best friends in one team get ' + Math.round(CFG.duel.friends * 100) + '% stronger.</p><p class="du-count" id="duCount" role="status"></p><div class="du-pick" id="duPick">'
     + L.map(c => '<button class="du-card" type="button" data-t="' + c.id + '" style="background:' + RAR[RI[c.r]].hex + '"><i class="du-star">' + CFG.duel.cost[c.r] + '★</i>' + lvTag(c.id) + '<img alt="" src="' + shot(c) + '"><b>' + c.name + '</b><dl>' + [['HP', c.hp], ['Attack', c.atk], ['Defense', c.def], ['Speed', c.spd]].map(([a, v]) => '<div><dt>' + a + '</dt><dd>' + v + '</dd></div>').join('') + '</dl></button>').join('')
-    + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">' + (net ? 'Next' : 'Find a visitor') + '</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
-  const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>' + (duelPal(T3) ? '<b class="pal">♥ ' + duelPal(T3).ids.map(id => CH[id].name).join(' and ') + ' +' + Math.round(CFG.duel.friends * 100) + '%</b>' : '');
+    + '</div><div class="dlg-foot"><button class="btn primary" type="button" id="duGo">' + (label || (net ? 'Next' : 'Find a visitor')) + '</button><button class="btn" type="button" id="duAuto">Pick for me</button></div>');
+  const draw = () => { const s = DU.sum(T3); $('#duCount').innerHTML = '<b>' + T3.length + ' of 3 cards</b><b class="' + (s > cap ? 'over' : '') + '">' + s + ' of ' + cap + ' stars' + (s > cap ? ', too many' : '') + '</b>' + (duelPal(T3) ? '<b class="pal">' + signOf(duelPal(T3)) + ' ' + duelPal(T3).ids.map(id => CH[id].name).join(' and ') + ' +' + Math.round(CFG.duel.friends * 100) + '%</b>' : '');
     dlgB.querySelectorAll('[data-t]').forEach(b => { const on = T3.some(c => c.id === b.dataset.t); b.setAttribute('aria-pressed', on); }); $('#duGo').disabled = !DU.legal(T3); };
   $('#duPick').addEventListener('click', e => { const b = e.target.closest('[data-t]'); if (!b) return; const c = L.find(x => x.id === b.dataset.t), at = T3.indexOf(c); if (at >= 0) T3 = T3.filter(x => x !== c); else if (T3.length < 3) T3 = T3.concat(c); else { $('#duCount').innerHTML = '<b class="over">You have 3 cards. Tap one of them to take it out first.</b>'; AU.bad(); return; } AU.tick(); draw(); });
   onDlg('#dClose', () => dlg.close()); const au = onDlg('#duAuto', () => { T3 = sug; draw(); }); au.disabled = !sug; onDlg('#duGo', () => { if (!DU.legal(T3)) return; act({ a: 'team', l: T3.map(c => c.id) }); if (go) go(T3); else if (net) NET.lobby(T3); else startDuel(T3); }); draw(); dlg.scrollTop = 0;
@@ -1278,44 +1329,46 @@ function pickTeam(net, go) {                          // net: for a duel against
 async function duelOnline() {                         // needs an ID and a connection first
   AU.unlock(); const b = $('#netBtn'); b.disabled = true; const ok = await NET.ready(); renderDuel(true); if (dlg.open) return; if (!ok) { toast('Online duels cannot be reached right now'); return; } if (!NET.me()) { NET.askNew(false, () => { if (NET.me()) pickTeam(true); }); return; } pickTeam(true);
 }
-function startDuel(raw, net, left) {                  // net: the real player from online.js, left: tells the server when this player goes away
+function startDuel(raw, net, left, again) {           // net: the real player from online.js, left: tells the server when this player goes away, again: the cards of the visitor from before, for a rematch
   const full = c => Object.assign({}, CH[c.id], c), team = net ? net.view.me.map(full) : bond(raw);
   if (stopGame) return; AU.unlock(); openDlg('Card duel', '<div class="panel-head"><h3>Card duel</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="du" id="duHost"></div>'); onDlg('#dQuit', () => dlg.close()); dlg.scrollTop = 0;
-  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? (net && c.lv > 1 ? '<i class="du-star lv">Lv ' + c.lv + '</i>' : '') : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="Best friends">♥</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
-  duelRedraw = false; const stop = SUP.duel.run($('#duHost'), { rules: DU, team, net, foe: net ? net.view.foe.map(full) : DU.visitor(team), smart: CFG.duel.smart[duelLevel()], level: net ? 'Level ' + net.lv : LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, lost: () => { endGame(); openDlg('Duel over', '<div class="win"><h3>The connection broke</h3><p>This duel could not go on. You lost nothing.</p><button class="btn primary" type="button" id="dClose">Close</button></div>'); onDlg('#dClose', () => dlg.close()).focus(); }, end: (win, gone) => endDuel(win, raw, net, gone) });
+  const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? (net && c.lv > 1 ? '<i class="du-star lv">Lv ' + c.lv + '</i>' : '') : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="' + pairName(palOf(c.id)) + '">' + signOf(palOf(c.id)) + '</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
+  duelRedraw = false; const foe = net ? net.view.foe.map(full) : again || DU.visitor(team), stop = SUP.duel.run($('#duHost'), { rules: DU, team, net, foe, same: !!again, smart: CFG.duel.smart[duelLevel()], level: net ? 'Level ' + net.lv : LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, lost: () => { endGame(); openDlg('Duel over', '<div class="win"><h3>The connection broke</h3><p>This duel could not go on. You lost nothing.</p><button class="btn primary" type="button" id="dClose">Close</button></div>'); onDlg('#dClose', () => dlg.close()).focus(); }, end: (win, gone) => endDuel(win, raw, net, gone, foe) });
   stopGame = () => { stop(); if (left) left(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
 }
-function endDuel(win, team, net, gone) {                         // pays at once, then hands back what the last button opens
+function endDuel(win, team, net, gone, foe) {                    // pays at once, then hands back what the last button opens
   const r = net ? act({ a: 'net', d: net.duel, end: win ? 'won' : gone === 'me' ? 'left' : 'lost' }) : win ? act({ a: 'vis' }) : NOT, paid = r.paid, news = newsTxt(r), got = r.xp; if (net && win && NET.me()) NET.me().wins++; duelRedraw = r.ok;      // the server asks its referee how a duel against a real player ended. The coins on screen wait for the end of the fight, or they would give the winner away
-  return () => {
-    endGame(); if (win) { AU.win(); buzz([20, 30, 40, 30, 60]); } else AU.lose();
-    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win ? ' hop' : '') + '">' + team.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (got ? '<li>+' + got + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (net ? '<p>' + (gone === 'foe' ? NET.esc(net.name) + ' left the duel.' : 'You beat ' + NET.esc(net.name) + '!') + '</p>' : '') : net ? '<p>' + (gone === 'me' ? 'You left the duel.' : NET.esc(net.name) + ' won this time. You lost nothing' + (got ? ' and got ' + got + ' XP' : '') + '.') + '</p>' : '<p>The visitor won this time. You lost nothing, and another one is already at the door.</p>')
-      + '<div class="dlg-foot"><button class="btn primary" type="button" id="dAgain">' + (net ? 'Next player' : 'Next visitor') + '</button><button class="btn" type="button" id="dTeam">Change team</button><button class="btn" type="button" id="dClose">Close</button></div></div>');
-    onDlg('#dTeam', () => pickTeam(!!net)); onDlg('#dClose', () => dlg.close()); onDlg('#dAgain', () => (net ? NET.lobby(team) : startDuel(team))).focus();
+  const btn = (id, text, cls) => '<button class="btn ' + (cls || '') + '" type="button" id="' + id + '">' + text + '</button>', next = btn('dAgain', net ? 'Next player' : 'Next visitor', gone ? 'primary' : net ? 'quiet' : ''), pal = net && net.view.rel !== 'friend' ? btn('dPal', 'Add friend') : '';
+  const show = (T, now) => {                             // T: the team for the rematch. now: back from picking another one, so the other player is asked at once
+    openDlg(win ? 'You won' : 'Duel over', '<div class="win"><div class="du-team' + (win && !now ? ' hop' : '') + '">' + T.map(c => '<img alt="" src="' + shot(c) + '">').join('') + '</div><h3>' + (win ? 'You won the duel' : 'So close') + '</h3>' + (win ? '<ul>' + (paid ? '<li>' + COIN + CFG.duel.kaudi + ' Kaudi</li>' : '<li>Just for fun, well played</li>') + (got ? '<li>+' + got + ' XP</li>' : '') + news.map(s => '<li>' + s + '</li>').join('') + '</ul>' + (net ? '<p>' + (gone === 'foe' ? NET.esc(net.name) + ' left the duel.' : 'You beat ' + NET.esc(net.name) + '!') + '</p>' : '') : net ? '<p>' + (gone === 'me' ? 'You left the duel.' : NET.esc(net.name) + ' won this time. You lost nothing' + (got ? ' and got ' + got + ' XP' : '') + '.') + '</p>' : '<p>The visitor won this time. You lost nothing. Try again, or play the next one.</p>')
+      + '<div class="dlg-foot">' + (gone ? next : btn('dRe', 'Rematch', 'primary')) + (net ? pal : next) + '</div>' + (net ? '<p class="id-say" id="idSay" role="status"></p>' : '') + '<div class="dlg-foot">' + (net && !gone ? next : '') + btn('dTeam', 'Change team', 'quiet') + btn('dClose', 'Close', 'quiet') + '</div></div>');
+    onDlg('#dClose', () => dlg.close()); const go = onDlg('#dAgain', () => (net ? NET.lobby(T) : startDuel(T))); (dlgB.querySelector('#dRe') || go).focus();
+    if (net) NET.after(net, T, show, now); else { onDlg('#dRe', () => startDuel(T, null, null, foe)); onDlg('#dTeam', () => pickTeam()); }
   };
+  return () => { endGame(); if (win) { AU.win(); buzz([20, 30, 40, 30, 60]); } else AU.lose(); show(team); };
 }
 
 /* ---------- shop ---------- */
-const priceOf = r => (r === 'special' ? { gems: CFG.specialGems } : { kaudi: CFG.eggPrice[r] });
-const canPay = p => (p.gems ? W.gems >= p.gems : W.kaudi >= p.kaudi);
-const priceTag = p => (p.gems ? gems(p.gems) : money(p.kaudi));
+const priceOf = r => (r === 'special' ? { hearts: CFG.specialHearts } : { kaudi: CFG.eggPrice[r] });          // Takku and Ary only ever cost Hearts
+const canPay = p => (p.hearts ? W.hearts >= p.hearts : W.kaudi >= p.kaudi);
+const priceTag = p => (p.hearts ? hearts(p.hearts) : money(p.kaudi));
 let armed = null;                                     // expensive things ask for a second tap
 function arm(b, p) {
   if (armed && armed.b === b) { clearTimeout(armed.t); armed = null; return true; }
-  if (!p.gems && p.kaudi <= CFG.eggPrice.rare) return true;
+  if (!p.hearts && p.kaudi <= CFG.eggPrice.rare) return true;
   if (armed) { clearTimeout(armed.t); armed.off(); }
-  b.textContent = 'Tap again to buy'; const off = () => { armed = null; renderShop(); }; armed = { b, off, t: setTimeout(off, 3500) }; return false;
+  b.textContent = 'Tap again'; const off = () => { armed = null; renderShop(); }; armed = { b, off, t: setTimeout(off, 3500) }; return false;
 }
 function buildShop() {
-  $('#goods').innerHTML = RAR.map(r => '<div class="good">' + eggSvg(r.id) + '<div><b>' + r.name + ' egg</b><small data-own="' + r.id + '"></small></div><button class="btn" type="button" data-buy="' + r.id + '"></button></div>').join('');
+  $('#goods').innerHTML = RAR.map(r => '<div class="good">' + eggSvg(r.id) + '<div><b>' + r.name + ' egg</b><small data-own="' + r.id + '"></small></div><button class="btn" type="button" data-buy="' + r.id + '"></button>' + (r.id === 'special' ? '<div id="shopHearts"></div>' : '') + '</div>').join('');
 }
 function showOdds() {                                 // every random thing in the game, worked out from the same numbers the game uses
   const pct = n => +n.toFixed(2) + '%', row = (a, b) => '<div><dt>' + a + '</dt><dd>' + b + '</dd></div>', nice = { kaudi: 'Kaudi', egg: 'An egg', gems: 'Gems' };
   const nestRows = Object.keys(CFG.nestOdds).map(r => row(RAR[RI[r]].name + (r === 'special' ? ' (Takku or Ary)' : ''), +(CFG.nestOdds[r] / 1000).toFixed(3) + '%')).join('');
   const chest = (t, h) => { const s = Object.values(t.kind).reduce((a, b) => a + b), e = Object.values(t.egg).reduce((a, b) => a + b);
     return '<h4>' + h + '</h4><dl class="odds">' + row(nice.kaudi + ' (' + t.kaudi.join(' to ') + ')', pct(t.kind.kaudi / s * 100)) + Object.keys(t.egg).map(r => row(RAR[RI[r]].name + ' egg', pct(t.kind.egg / s * t.egg[r] / e * 100))).join('') + '</dl>'; };
-  openDlg('All chances', '<div class="panel-head"><h3>All chances</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><h4>A nest egg</h4><dl class="odds">' + nestRows + '</dl><p class="sub">After ' + (CFG.nestGuarantee - 1) + ' nest eggs in a row below Epic, the next one is at least Epic. In a new game the first and third eggs are always Common and the second is at least Uncommon. While the intro runs, the story chooses who is in the first and third, and nobody comes twice.</p><h4>Who is inside</h4><dl class="odds">' + RAR.filter(r => r.id !== 'special').map(r => { const n = CHARS.filter(c => c.r === r.id).length; return row(r.name + ': each of ' + n + ' characters', pct(100 / n)); }).join('') + row('Special: Takku or Ary', '50% each') + '</dl><p class="sub">If you already have one of Takku and Ary, your next Special egg is always the other.</p>'
-    + '<h4>Finding a chest after a win</h4><dl class="odds">' + row('Each paid win', pct(CFG.play.chest * 100)) + '</dl>' + chest(CFG.chest, 'Inside a chest'));
+  openDlg('All chances', '<div class="panel-head"><h3>All chances</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><h4>A nest egg</h4><dl class="odds">' + nestRows + '</dl><p class="sub">After ' + (CFG.nestGuarantee - 1) + ' nest eggs in a row below Epic, the next one is at least Epic. In a new game the first and third eggs are always Common and the second is at least Uncommon. While the tutorial runs, the story chooses who is in the first and third, and nobody comes twice.</p><h4>Who is inside</h4><dl class="odds">' + RAR.filter(r => r.id !== 'special').map(r => { const n = CHARS.filter(c => c.r === r.id).length; return row(r.name + ': each of ' + n + ' characters', pct(100 / n)); }).join('') + row('Special: Takku or Ary', '50% each') + '</dl><p class="sub">If you already have one of Takku and Ary, your next Special egg is always the other.</p>'
+    + '<h4>Finding a chest after a win</h4><dl class="odds">' + row('Each paid win', pct(CFG.play.chest * 100)) + '</dl>' + chest(CFG.chest, 'Inside a chest') + '<h4>The daily wheel</h4><dl class="odds">' + WHEEL.odds(row) + '</dl>');
   onDlg('#dClose', () => dlg.close()).focus(); dlg.scrollTop = 0;
 }
 let shopSeg = 'eggs';
@@ -1324,7 +1377,7 @@ function renderShop() {
   const gift = PIECES.some(p => freeNow(p) && !X.own.includes(p.id)); const shopOn = isOpen('shop'), dressOn = isOpen('clothes'); $('#shopDot').hidden = !gift || !dressOn || !shopOn || guideOn(); $('#segDot').hidden = !gift || !dressOn; $('#shopLock').hidden = shopOn; $('#shopLock').innerHTML = shopOn ? '' : lockCard('shop'); $('#shopSeg').hidden = !shopOn;
   document.querySelectorAll('#shopSeg button').forEach(b => b.setAttribute('aria-pressed', b.dataset.seg === shopSeg)); $('#eggShop').hidden = !shopOn || shopSeg !== 'eggs'; $('#rackShop').hidden = !shopOn || shopSeg !== 'clothes'; $('#rackSub').hidden = !dressOn;
   if (shopSeg === 'clothes' && document.body.dataset.tab === 'shop') $('#rack').innerHTML = !dressOn ? lockCard('clothes') : SLOTS.map(s => '<h4>' + s.name + '</h4><div class="rack">' + PIECES.filter(p => p.slot === s.id).map(p => pieceTile(p, X.own.includes(p.id) ? 'Yours' : '')).join('') + '</div>').join('');
-  RAR.forEach(r => { const b = $('[data-buy="' + r.id + '"]'), p = priceOf(r.id); $('[data-own="' + r.id + '"]').textContent = (r.id === 'special' ? 'Takku or Ary inside. ' : '') + (INV[r.id] ? 'You have ' + INV[r.id] : 'You have none'); if (armed && armed.b === b) return; b.innerHTML = priceTag(p); b.disabled = !canPay(p); });
+  RAR.forEach(r => { const b = $('[data-buy="' + r.id + '"]'), p = priceOf(r.id); $('[data-own="' + r.id + '"]').textContent = (r.id === 'special' ? 'Takku or Ary inside. ' : '') + (INV[r.id] ? 'You have ' + INV[r.id] : 'You have none'); if (armed && armed.b === b) return; b.innerHTML = priceTag(p); b.disabled = !canPay(p); }); $('#shopHearts').innerHTML = heartBox(HEART_WHY);
 }
 function buyEgg(r, b) {
   adoptPending(false); const p = priceOf(r); if (!isOpen('shop') || !canPay(p)) { renderShop(); return; } if (!arm(b, p)) return;
@@ -1415,32 +1468,33 @@ function viewChar(id) {
 }
 
 function levelUp(id) {                                 // spends the crumbs, returns what is new, or null when it did not happen
-  return act({ a: 'up', id }).ok ? LV_NEW[lvOf(id)] || '' : null;
+  if (!act({ a: 'up', id }).ok) return null; renderPurse(); return LV_NEW[lvOf(id)] || '';
 }
 function askLevel(id, news) {
   const c = CH[id], lv = lvOf(id), max = lv >= LV.max, cost = lvCost(c), can = X.crumbs >= cost, next = Object.keys(LV_NEW).find(n => n > lv); if (!dlg.open) dlgDone = () => { redress(); renderFound(); };
   openDlg('Level up', '<div class="win"><img class="lv-pic' + (news === undefined ? '' : ' pop') + '" alt="" src="' + shot(c) + '"><h3>' + c.name + ', level ' + lv + '</h3><span class="lv-bar" aria-hidden="true">' + Array.from({ length: LV.max }, (_, i) => '<i class="' + (i < lv ? 'on' : '') + (LV_NEW[i + 1] ? ' gift' : '') + '"></i>').join('') + '</span>'
-    + (news ? '<p class="lv-new"><b>New: ' + news + '!</b>' + (lv === 5 ? '<br>Tap ' + c.name + ' in the café to see it.' : '') + '</p>' : '') + '<p>' + (lv > 1 ? 'Duel numbers +' + Math.round((lv - 1) * LV.bonus * 100) + '%. ' : 'Each level adds ' + Math.round(LV.bonus * 100) + '% to the duel numbers. ') + (max ? 'This is the highest level!' : 'Next surprise at level ' + next + ': ' + LV_NEW[next] + '.') + '</p>' + (max ? '' : '<p>' + (can ? 'You have ' : 'You need ' + crumbTxt(cost) + ' and have ') + (can ? crumbTxt(X.crumbs) : num(X.crumbs)) + '.' + (can ? '' : ' Duplicates and missions give more.') + '</p>')
+    + (news ? '<p class="lv-new"><b>New: ' + news + '!</b>' + (lv === 5 ? '<br>Tap ' + c.name + ' in the café to see it.' : '') + '</p>' : '') + '<p>' + (lv > 1 ? 'Duel numbers +' + Math.round((lv - 1) * LV.bonus * 100) + '%. ' : 'Each level adds ' + Math.round(LV.bonus * 100) + '% to the duel numbers. ') + (max ? 'This is the highest level!' : 'Next surprise at level ' + next + ': ' + LV_NEW[next] + '.') + '</p>' + (max ? '' : '<p>' + (can ? 'You have ' + crumbTag(X.crumbs) + '.' : 'You need ' + crumbTag(cost) + ' and have ' + num(X.crumbs) + '. Duplicates and daily tasks give more.') + '</p>')
     + '<div class="dlg-foot">' + (max ? '' : '<button class="btn primary" type="button" id="dUp"' + (can ? '' : ' disabled') + '>Level up<span class="cost">' + CRUMB + num(cost) + '</span></button>') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
   onDlg('#dClose', () => dlg.close()); const up = onDlg('#dUp', () => { const n = levelUp(id); if (n === null) { askLevel(id); return; } if (n) { AU.reveal(3); buzz([20, 30, 40]); } else { AU.pop(); AU.good(); buzz(15); } askLevel(id, n); }); (up && can ? up : dlgB.querySelector('#dClose')).focus();
 }
 
 function askMake(id) {                                // spend crumbs on a character you are missing
   const c = CHARS.find(k => k.id === id); if (!c || FOUND[id]) return; const cost = CFG.makeCost[c.r], R = RAR[RI[c.r]], can = cost && X.crumbs >= cost;
-  openDlg('Make a character', '<div class="win">' + eggSvg(c.r) + '<h3>' + (cost ? 'Mystery ' + R.name : c.name) + '</h3><p>' + (!cost ? 'Takku and Ary only come out of Special eggs.' : can ? 'Use ' + crumbTxt(cost) + ' to make this character? You have ' + num(X.crumbs) + '.' : 'You need ' + crumbTxt(cost) + ' and have ' + num(X.crumbs) + '. Duplicates turn into crumbs, and rarer ones give more.') + '</p><div class="dlg-foot">' + (can ? '<button class="btn primary" type="button" id="dMake">Make it</button>' : '') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
+  openDlg('Make a character', '<div class="win">' + eggSvg(c.r) + '<h3>' + (cost ? 'Mystery ' + R.name : c.name) + '</h3><p>' + (!cost ? 'Takku and Ary only come out of Special eggs. Any egg in your nest could be one, and the shop has one for ' + hearts(CFG.specialHearts) + '.' : can ? 'Make this character? You have ' + crumbTag(X.crumbs) + '.' : 'You need ' + crumbTag(cost) + ' and have ' + num(X.crumbs) + '. Duplicates turn into crumbs, and rarer ones give more.') + '</p>' + (cost ? '' : heartBox(HEART_WHY)) + '<div class="dlg-foot">' + (can ? '<button class="btn primary" type="button" id="dMake">Make it<span class="cost">' + CRUMB + num(cost) + '</span></button>' : '') + '<button class="btn" type="button" id="dClose">Close</button></div></div>');
   onDlg('#dClose', () => dlg.close());
   onDlg('#dMake', () => {
     if (!idleNow()) { dlg.close(); toast('Finish the egg you are opening first'); return; }
-    const r = act({ a: 'make', id }), news = newsTxt(r); if (!r.ok) { dlg.close(); renderFound(); return; } renderPurse(); renderShop(); dlg.close(); renderFound(); viewChar(id); const rn = $('#rvNew'); rn.textContent = 'New'; rn.hidden = false; S.news = news;
+    const r = act({ a: 'make', id }), news = newsTxt(r); if (!r.ok) { dlg.close(); renderFound(); return; } renderPurse(); renderShop(); dlg.close(); renderFound(); viewChar(id); const rn = $('#rvNew'); rn.textContent = 'New'; rn.classList.add('new'); rn.hidden = false; S.news = news;
   });
 }
 
 $('#tillBtn').addEventListener('click', collect);
 $('#guestBtn').addEventListener('click', () => { AU.unlock(); askGuest(); });
-$('#skipBtn2').addEventListener('click', guideEnd);
+$('#skipBtn2').addEventListener('click', guideEnd); $('#tutBtn').addEventListener('click', () => { AU.unlock(); tutorial(); });
 $('#bestBtn').addEventListener('click', () => { adoptPending(false); act({ a: 'jobs', l: bestTeam(FOUND, X.friends) }); renderCafe(true); if (ROOM) ROOM.cheer(); toast('Your best team is on the job'); });
 $('#jobs').addEventListener('click', e => { const b = e.target.closest('[data-job]'); if (b) pickWorker(+b.dataset.job); });
-$('#giftBtn').addEventListener('click', takeGift);
+$('#dayFab').addEventListener('click', openDaily);
+['scroll', 'pageshow'].forEach(n => window.addEventListener(n, () => { const s = window.scrollY > 24, L = document.body.classList; if (s === L.contains('scrolled')) return; L.toggle('scrolled', s); NET.pals.place(); }, { passive: true }));      // the picture went up and there is text behind the two buttons now, see .fabs in style.css
 $('#oddsBtn').addEventListener('click', showOdds);
 $('#lvBtn').addEventListener('click', () => { if (S.st === 'reveal' && S.view) { AU.unlock(); askLevel(S.ch.id); } });
 $('#dressBtn').addEventListener('click', () => { if (S.st === 'reveal' && S.view) { AU.unlock(); openRoom(S.ch.id); } });
@@ -1467,9 +1521,9 @@ function installHelp() {
     : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + CFG.siteUrl.replace('https://', '') + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
   onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp));
 }
-window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; });
-window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; });
-$('#installBtn').addEventListener('click', async () => { AU.unlock(); if (!installEvt) { if (!stopGame) installHelp(); return; } installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; });
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; fitBar(); });
+window.addEventListener('appinstalled', () => { $('#installBtn').hidden = true; fitBar(); });
+$('#installBtn').addEventListener('click', async () => { AU.unlock(); if (!installEvt) { if (!stopGame) installHelp(); return; } installEvt.prompt(); await installEvt.userChoice; installEvt = null; $('#installBtn').hidden = true; fitBar(); });
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) navigator.serviceWorker.register('sw.js').catch(() => {});
 
 /* ---------- input ---------- */
@@ -1498,13 +1552,13 @@ $('#testSwitch').addEventListener('change', e => {       // owner-only: lets the
   TEST = e.currentTarget.checked; if (S.preview) loadEgg(S.rar, true); else updateTray();
 });
 async function cheat(fn, said) {                      // changes the game from outside the rules. With an ID only the test server on this PC goes along with it (tools/dev_server.py), the real one never does
-  if (!DEV || !TEST || !idleNow()) return; adoptPending(false); fn();
+  if (!DEV || !TEST || SHOW || !idleNow()) return; adoptPending(false); fn();
   if (STORE.uid) try { const s = JSON.parse(JSON.stringify(D)); await NET.push(); remote((await NET.call('test', { save: s })).save); } catch (e) { say('That did not work: ' + e.text); return; } else { STORE.rev++; saveProgress(); }
   refreshAll(); renderMe(); say(said);
 }
 $('#refillBtn').addEventListener('click', () => cheat(() => { Object.assign(P, { nest: RU.newGame(nowMs()).p.nest, nextAt: 0 }); }, 'The nest is full again.'));
 const say = s => { $('#toolMsg').textContent = s; };       // owner tools answer next to their buttons, the stage may be off screen
-$('#moneyBtn').addEventListener('click', () => cheat(() => { W.kaudi += 10000; W.gems += 100; }, 'Added to your purse.'));
+$('#moneyBtn').addEventListener('click', () => cheat(() => { W.kaudi += 10000; W.gems += 100; W.hearts += CFG.specialHearts; X.crumbs += 100; }, 'Added to your purse.'));
 $('#skipBtn').addEventListener('click', () => {
   if (!TEST || !idleNow()) return; if (!P.nextAt) { say('The nest is full, so no egg is on its way.'); return; }
   cheat(() => { P.nextAt = nowMs() + 10e3; }, 'The next egg arrives in 10 seconds.');
@@ -1512,6 +1566,9 @@ $('#skipBtn').addEventListener('click', () => {
 const setOpenedToday = n => { P.day = dayKey(nowMs()); P.opened = n; };
 $('#day14Btn').addEventListener('click', () => cheat(() => setOpenedToday(14), 'Today is at 14 of 15. One more egg and the daily limit starts.'));
 $('#newDayBtn').addEventListener('click', () => cheat(() => setOpenedToday(0), 'Today is back to 0 of 15.'));
+const spinAgain = () => { X.spin = 0; if (!isOpen('wheel')) X.open.push('wheel'); };
+$('#spinBtn').addEventListener('click', () => cheat(spinAgain, 'The daily wheel is ready.'));
+$('#goldBtn').addEventListener('click', () => cheat(() => { spinAgain(); const n = randInt(3000); let at = 0; for (const p of CFG.wheel.prizes) { if (p.gold) break; at += p.w; } D.q.w[0] = at + n; }, 'The daily wheel is ready, and the next spin finds the golden chest.'));
 let armT = 0;
 $('#resetBtn').addEventListener('click', e => {           // two taps, because the viewer cannot show a confirm dialog
   if (!TEST || !idleNow()) return; const b = e.currentTarget;
@@ -1522,15 +1579,20 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg, onDlg, endGame, remote, setClock, takeSave, alone, renderSaveNote, afterChange, whole: RU.whole, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
   onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.free || m.pass === false); NET.pals.paint(); b.classList.toggle('news', on); b.title = !on ? '' : m.free ? 'You can pick a new name' : 'Choose a password'; },
-  startOver: () => { Object.assign(STORE, { rev: 0, uid: null, pending: null, todo: newLog() }); put(RU.newGame(nowMs())); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
-  pickFor: go => pickTeam(true, go), mayDuel: () => (!isOpen('online') ? 'Duels with friends open at level ' + PL.unlock.online + '.' : Object.keys(FOUND).length < 3 ? 'Meet 3 characters first, then you can duel.' : ''), cards: () => Object.keys(FOUND).length, free: () => !dlg.open && !guideOn() && !stageEl.classList.contains('popup'),          // free: nothing is going on that an invitation would interrupt
-  eggSvg, rars: RAR, has: id => X.got.includes(id), mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !guideOn() && idleNow(),
+  startOver: () => { SHOW = null; Object.assign(STORE, { rev: 0, uid: null, pending: null, todo: newLog() }); put(RU.newGame(nowMs())); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
+  pickFor: (go, label) => pickTeam(true, go, label), mayDuel: () => (!isOpen('online') ? 'Duels with friends open at level ' + PL.unlock.online + '.' : Object.keys(FOUND).length < 3 ? 'Meet 3 characters first, then you can duel.' : ''), cards: () => Object.keys(FOUND).length, free: () => !dlg.open && !asking && !guideOn() && !stageEl.classList.contains('popup'),          // free: nothing is going on that an invitation would interrupt
+  eggSvg, rars: RAR, has: id => X.got.includes(id), mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !asking && !guideOn() && idleNow(),
   pic: id => (CH[id] ? { name: CH[id].name, pic: shot(CH[id], true) } : null),
   giftGems: CFG.giftGems, things: k => (k === 'egg' ? RAR.filter(r => r.id !== 'special' && INV[r.id] > 0).map(r => ({ id: r.id, name: r.name, n: INV[r.id], pic: '<span class="q">' + eggSvg(r.id) + '</span>' }))          // what can be given to a friend
     : k === 'char' ? (Object.keys(FOUND).length > 3 ? CHARS.filter(c => FOUND[c.id] && c.r !== 'special').map(c => ({ id: c.id, name: c.name, pic: '<img alt="" src="' + shot(c) + '">', warn: c.name + ' moves out completely' + ((X.lv[c.id] || 1) > 1 ? ', and its upgrades are lost' : '') + (C.jobs.includes(c.id) ? ', and leaves its job in your café' : '') + '.' })) : [])
     : k === 'piece' ? PIECES.filter(p => X.own.includes(p.id) && !p.free).map(p => ({ id: p.id, name: p.name, pic: '<img alt="" src="' + pieceShot(p) + '">' })) : [100, 500, 1000, 2500, 5000, 10000].filter(n => n <= W.kaudi).map(n => ({ id: 'k' + n, n0: n, name: num(n), pic: '<span class="q">' + COIN + '</span>' }))),
   moved: p => { const c = CH[p.char], w = PIECE[p.piece]; return c ? '<figure class="gf-big"><img alt="" src="' + shot(c, true) + '"><figcaption>' + c.name + ' moves in with you!</figcaption></figure>' : w ? '<figure class="gf-big"><img alt="" src="' + pieceShot(w) + '"><figcaption>' + w.name + '</figcaption></figure>' + (isOpen('clothes') ? '' : '<p>You can wear it from level ' + PL.unlock.clothes + '.</p>') : ''; },
   hold: v => { dlgHold = v; }, nameGems: CFG.nameGems, gems: () => W.gems, gemTag: gems });
+
+/* ---------- the daily wheel: see wheel.js ---------- */
+const WHEEL = SUP.makeWheel({ $, AU, buzz, RM, RU, D, rars: RAR, dlg, dlgB, openDlg, onDlg, onClose: f => { dlgDone = f; }, act, toast, num, fmt, crumbTxt, gemTxt, eggSvg, COIN, GEM, GEM_HEART, CRUMB, lockCard, now: nowMs, after: () => { afterChange(); renderFound(); },
+  news: () => (NET.me() ? NET.look().catch(() => {}) : null),          // news: asks the server how things stand, for a player with an ID
+  canOpen: r => idleNow() && INV[r] > 0 && !lockInfo(nowMs(), r), openEgg: r => { setTab('eggs'); loadEgg(r, false); } });
 
 /* ---------- frame loop ---------- */
 let last = performance.now(), first = true, lastPP = -1;
@@ -1553,17 +1615,17 @@ function tick(now) {
   if (S.anim) { const k = S.anim.k; if (k === 'fly') stepFly(dt); else if (k === 'hit') stepHit(dt); else if (k === 'burst') stepBurst(dt); }
   stepHammer(dt); stepBang(dt); stepCracks(dt);
   if (S.st === 'reveal') stepReveal(dt);
-  stepParts(dt); stageMode(); if (FITTING) stepRoom(dt); else if (stageEl.clientWidth) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }
+  stepParts(dt); stageMode(); if (FITTING) stepRoom(dt); else if (stageEl.clientWidth && !WHEEL.turning()) { if (cafeOn() && ROOM) { stepCafe(dt); renderer.render(ROOM.scene, ROOM.cam); } else renderer.render(scene, cam); }          // while the daily wheel turns, everything a weak phone has goes to it
   if (first && STORE.booted) { first = false; $('#loading').hidden = true; (window.requestIdleCallback || (f => setTimeout(f, 900)))(readyHammer); }
   requestAnimationFrame(tick);
 }
-if (window.ResizeObserver) new ResizeObserver(fit).observe(stageEl);
-window.addEventListener('resize', fit);
+if (window.ResizeObserver) new ResizeObserver(() => { fit(); fitBar(); }).observe(stageEl);          // also when a scroll bar takes some of the width
+window.addEventListener('resize', () => { fit(); fitBar(); });
 if (DEV) $('#devPanel').hidden = false;
-if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito'); }      // the cards are drawn on a canvas, so the fonts must be ready first
+if (document.fonts) { document.fonts.load('40px "Lilita One"'); document.fonts.load('800 24px Nunito').then(() => { barSig = ''; fitBar(); }).catch(() => {}); }      // the cards are drawn on a canvas, so the fonts must be ready first
 buildGames(); buildShop(); setTab('eggs'); renderTray(); renderPurse(); renderShop(); renderClock(true); fit(); requestAnimationFrame(tick);
 if (lsGet(SOUND_KEY) === '0') { AU.setOn(false); showSound(); }
 bootProgress().catch(() => { put(RU.newGame(nowMs())); if (STORE.uid) STORE.rev = 0; STORE.booted = true; }).then(() => { RU.arrive(D, nowMs()); startNext(); refreshAll(); renderMe(); if (!guideOn() && Object.keys(FOUND).length) setTab('cafe'); NET.pals.start(); NET.welcome(guideOn() && !Object.keys(FOUND).length).then(() => { setTimeout(NET.askKeep, 1500); }); });      // one question at a time: first the ID, then the storage
 /* test hook, only with ?dev */
-if (DEV) window.__sup = { NET, RU, D, act, cheat, remote, adoptPending, myLevel, xpFor, isOpen, levelUpShow, openMe, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, S, P, W, X, C, INV, FOUND, sharePic, collect, setJob, bestTeam, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, startNext, loadEgg, finishGame, afterChange, setTab, shot, lockInfo, now: nowMs, peel: p => { S.peelT = p; }, hit: () => startHit(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
+if (DEV) window.__sup = { NET, WHEEL, RU, D, act, cheat, remote, adoptPending, myLevel, xpFor, isOpen, levelUpShow, openMe, openDaily, pickTeam, saveProgress, docNow, buildChar, snapIt, snap, openRoom, wearNow, buyPiece, hasTag, fits, GUESTS, PIECES, refreshAll, guideTo, guideEnd, tutorial, startShow, endShow, show: () => SHOW, S, P, W, X, C, INV, FOUND, sharePic, collect, setJob, bestTeam, weekKey, room: () => ROOM, cafeTap, takeGift, CHARS, STORE, CFG, playCtx, startNext, loadEgg, finishGame, afterChange, setTab, shot, lockInfo, now: nowMs, peel: p => { S.peelT = p; }, hit: () => startHit(null), devReveal: r => { loadEgg(r, true); eggRoot.visible = false; reveal(); }, closeReveal, test: () => TEST, pick: (x, y) => pickTarget(x, y) };
 })();
