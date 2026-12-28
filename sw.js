@@ -6,7 +6,7 @@ const saved = q => caches.match(q, { ignoreSearch: true });
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== BELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
-  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || /^\/(admin|delete)\b/.test(new URL(e.request.url).pathname)) return;          // the admin panel and the page for deleting an ID only work online, so they are never kept on the phone
+  if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || /^\/(admin|delete|api)\b/.test(new URL(e.request.url).pathname)) return;          // the admin panel, the page for deleting an ID and the server only work online, so they are never kept on the phone
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request.url.split('?')[0], copy))); }
     return r.status < 400 || r.headers.get('x-vercel-mitigated') === 'challenge' ? r : saved(e.request).then(c => c || r);          // an error instead of the game: the one on this phone goes on. challenge: the check of our host, that page has to be seen
