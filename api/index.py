@@ -12,6 +12,7 @@ k: somebody is changing this player's game right now. N: the nicknames a player 
 d: a duel, p: what was chosen in it, e: it is over. In p: there is also e once the win is counted, c<id> once this player has had the reward, and off when the duel was called off. R:<duel> the rematch, with 0 or 1 behind it whether that side would like one, and with f0 or f1 that it asked to be friends.
 waiting: everybody who looks for a duel with anyone right now. c:<code> a room for a friend, y:<code> the friend said no, m: the duel this player was called to.
 r: counts tries. A: is for the admin panel: A:ids everybody, A:p:<day> and A:d:<day> players and duels of a day, A:post gifts to everyone, A:log the history, A:who: whose the panel is, A:no: wrong codes, A:use commands for the database per day, A:new the IDs made lately, A:reps the open reports and A:rep:<about><from> each of them.
+X:<device> this device has deleted its ID a few minutes ago. Nothing in it says whose that was.
 """
 import base64, contextlib, difflib, hashlib, hmac, http.client, json, math, os, random, re, secrets, select, ssl, threading, time, unicodedata, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -102,7 +103,7 @@ class Upstash:
 def sold_out(): return Oops('full', 'Online play is taking a break. You can play on, your game is safe on this device.', 503)
 
 
-_db, _call, _start = None, threading.local(), threading.Lock()          # _call: the request this thread is answering. op: what it wants, ip: where it comes from, who: the player, once that is sure, n: how many commands it has used
+_db, _call, _start = None, threading.local(), threading.Lock()          # _call: the request this thread is answering. op: what it wants, ip: where it comes from, who: the player, once that is sure, n: how many commands it has used, paid: the tries that were counted for it
 USE, MONTH_MOST = 100, 500000                     # one command in so many is written down, and how many the plan of the database has in a month
 
 
@@ -163,9 +164,12 @@ def brake(what, who, most, secs):
 
 
 def limit(what, who, most, secs, count=True):
-    """At most this many tries in this many seconds, for all copies of this program together. Whoever is over it is remembered here, so going on asking costs nothing. count: False counts nothing and only refuses whoever is remembered."""
+    """At most this many tries in this many seconds, for all copies of this program together. Whoever is over it is remembered here, so going on asking costs nothing. count: False counts nothing and only refuses whoever is remembered. When the request ends with busy its tries are given back, see answer()."""
     k = 'r:%s:%s:%d' % (what, hashlib.sha256(who.encode()).hexdigest()[:16], now() // secs)
-    if so_many('full', k) or count and db(['INCR', k], ['EXPIRE', k, secs])[0] > most: add_up('full', k, secs); raise slow()
+    if so_many('full', k): raise slow()
+    if count:
+        n = db(['INCR', k], ['EXPIRE', k, secs])[0]; _call.paid = [*getattr(_call, 'paid', ()), (k, secs)]
+        if n > most: add_up('full', k, secs); raise slow()
 
 
 def device(b, by=''): return digest('%s %s' % (b.get('id'), by or b.get('secret') or b.get('ear') or b.get('k')))[:24]          # the phone that asks. by: the pass it has shown instead of its code
@@ -419,7 +423,7 @@ GUESTS = {          # what they leave behind, how many to bring, the tag on clot
     'g_luma': ('lights', 2, '', False, ('jory', 'fennix', 'glimmoth', 'orla', 'solara', 'kitsuro', 'aurelia', 'draqo')), 'g_breeze': ('butterflies', 2, 'wings', False, ('glimmoth', 'draqo', 'unara', 'aurelia', 'nyxarion', 'seraphine'))}
 HOUR, DAY, PLACES, QUICK, QUICK_DUEL, NETS = 3600000, 86400000, 5, 2000, 1500, 20          # in thousandths of a second: QUICK is the least time between two won games, NETS how many online duels a save remembers so none counts twice. Of the older ones the referee knows it, see how_it_ended()
 AHEAD, NESTS, CHESTS, SPINS, TICKETS = {'common': 12, 'uncommon': 8, 'rare': 8, 'epic': 4, 'legendary': 3, 'mythic': 3, 'special': 2}, 9, 12, 3, 100000          # how much luck is decided in advance, and how many tickets there are for the daily wheel
-SLACK, ACTS_MOST, LOGS = 10000, 200, 24           # how far a phone's clock may be ahead, most things told at once, and how many phones are remembered. More than can be logged in, so no phone ever has something done twice
+SLACK, ACTS_MOST, LOGS = 10000, 200, (12, 144)    # how far a phone's clock may be ahead, most things told at once, and how many lists are remembered: of one phone, and of all. Every window has a list of its own, and the first three letters of its name are for the phone. So one that is opened often never makes me forget another one, and nothing is ever done twice
 OLD_UNTIL = 1799971200                            # 15 January 2027. Until then a phone that has not been opened since version 36 may still bring its own last save once
 XPS, WARM, TILL = GAME['player']['xp'], GAME['nestHours'] * HOUR, GAME['tillHours'] * HOUR
 
@@ -805,7 +809,7 @@ def op_play(b, ip):
     ends = {k: how_it_ended(k, p) for k in list(dict.fromkeys(word(a, 'd') for a in acts if a.get('a') == 'net'))[:4]}          # a phone tells every duel at once, so more than one or two at a time are made up
 
     def again(d):
-        had = d['x']['nets'][:]; late = max([a['t'] for a in acts] + [0]) - ms() - SLACK; late = max(0, late); done = d['logs'].pop(log, 0); d['logs'][log] = max(done, at + len(acts)); d['logs'] = dict(list(d['logs'].items())[-LOGS:])          # late: the clock of this phone runs ahead, so everything moves back by the same time
+        had = d['x']['nets'][:]; late = max([a['t'] for a in acts] + [0]) - ms() - SLACK; late = max(0, late); L = d['logs']; done = L.pop(log, 0); L[log] = max(done, at + len(acts)); old = [k for k in L if k[:3] == log[:3]][:-LOGS[0]]; d['logs'] = dict([x for x in L.items() if x[0] not in old][-LOGS[1]:])          # late: the clock of this phone runs ahead, so everything moves back by the same time
         for a in acts[max(0, done - at):]:
             was = dump(d)
             try: run(d, dict(a, end=ends.get(word(a, 'd'))), a['t'] - late)
@@ -908,6 +912,7 @@ def hello(u, save, b, has, wins, was, all_, **got):
 
 
 def open_gifts(raw): return [x for x in load(raw) or [] if x['until'] > now()]          # the ones for everybody
+def overdue(box): return [k for k, x in pairs(box).items() if load(x)['until'] <= now()]          # nobody opened these in time
 
 
 def op_got(b, ip):
@@ -963,17 +968,21 @@ def let_go(u):
 
 
 def op_delete(b, ip):
-    """Deletes this player for good. Where there is a password it has to be typed again, so a phone somebody left on the table is not enough. Ary and Takku cannot be deleted at all."""
-    u, pw = signed(b, ('GET', 'b:')); p = u.pop('id')
-    if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be deleted.', 403)
-    if pw and 'password' not in b: raise Oops('needpass', 'Please open the game again, then delete your ID with your password.', 409)          # a game from before version 39 does not ask for it
-    if pw:
-        with in_line(): check_pass(p, pw, b['password'])
-    with alone(p, 4):
-        u = still(b, p)          # with the name they have now
-        if db(['GET', 'b:' + p])[0] != pw: raise Oops('wrong', 'The password was changed a moment ago. Please try again.', 401)
+    """Deletes this player for good. Where there is a password it has to be typed again, so a phone somebody left on the table is not enough. Ary and Takku cannot be deleted at all. When the answer got lost and the phone asks again, it hears that it has worked."""
+    done = 'X:' + device(b)
+    try:
+        u, pw = signed(b, ('GET', 'b:')); p = u.pop('id')
         if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be deleted.', 403)
-        wipe(p, u)
+        if pw and 'password' not in b: raise Oops('needpass', 'Please open the game again, then delete your ID with your password.', 409)          # a game from before version 39 does not ask for it
+        if pw:
+            with in_line(): check_pass(p, pw, b['password'])
+        with alone(p, 4):
+            u = still(b, p)          # with the name they have now
+            if db(['GET', 'b:' + p])[0] != pw: raise Oops('wrong', 'The password was changed a moment ago. Please try again.', 401)
+            if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be deleted.', 403)
+            wipe(p, u, ['SET', done, 1, 'EX', 600])
+    except Oops as e:
+        if e.body['code'] != 'auth' or not is_id(b.get('id')) or not db(['EXISTS', done])[0]: raise          # done: it was this very login that deleted the ID a few minutes ago
     return {}
 
 
@@ -989,11 +998,11 @@ def op_out(b, ip):
     forget(b); return {}
 
 
-def wipe(p, u):
-    """Removes a player and every trace of them, all or nothing. The name is free again."""
+def wipe(p, u, *more):
+    """Removes a player and every trace of them, all or nothing. The name is free again. more: commands that go with it."""
     key = name_key(u['name']); F, I, O, owner = db(['SMEMBERS', 'f:' + p], ['SMEMBERS', 'i:' + p], ['SMEMBERS', 'o:' + p], ['GET', key])
     db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:', 'N:', 'C:')] + ([key] if owner == p else []), *let_go(u), unlisted(u['name'], p), ['HDEL', WAITING, p], ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p], ['LREM', 'A:new', 0, '%s %d' % (p, u.get('at', 0))]]), whole=True)          # ids and new are from the first admin page
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:', 'N:', 'C:')] + ([key] if owner == p else []), *let_go(u), unlisted(u['name'], p), ['HDEL', WAITING, p], ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p], ['LREM', 'A:new', 0, '%s %d' % (p, u.get('at', 0))], *more]), whole=True)          # ids and new are from the first admin page
 
 
 # ---------- passwords ----------
@@ -1202,7 +1211,7 @@ def op_friends(b, ip):
     if ids:
         got = db(['MGET', *[k + p for k in ('u:', 'a:', 'w:', 't:', 'j:') for p in ids]])[0]; m = len(ids)
         for p, n, a, w, o, j in zip(ids, *[got[i * m:i * m + m] for i in range(5)]):
-            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'bell': bool(j) and p in F and bool(push_key()) and not banned(load(n)), 'new': int(V.get('m' + p, 0)), 'nick': N.get(p, '')}          # only friends see if somebody plays now, or when they last did. bell: a notification can reach them
+            if n: t, lv = load(a) or (0, 1); L[p] = {'id': p, 'name': load(n)['name'], 'lv': lv, 'wins': int(w or 0), 'ago': max(0, int(now() - t)) if t and p in F else None, 'on': bool(o) and p in F, 'bell': bool(j) and p in F and bool(push_key()) and not banned(load(n)), 'new': max(0, int(V.get('m' + p, 0))), 'nick': N.get(p, '')}          # only friends see if somebody plays now, or when they last did. bell: a notification can reach them
         lost = [p for p in ids if p not in L]
         if lost: db(*[['SREM', k + me, *lost] for k in ('f:', 'i:', 'o:')])
     pick = lambda ps: sorted((L[p] for p in ps if p in L), key=lambda x: (not x['new'], not x['on'], x['ago'] is None, x['ago'] or 0, x['name'].casefold())); return {'friends': pick(F), 'asks': pick(I), 'sent': pick(O), 'most': FRIENDS}
@@ -1345,7 +1354,7 @@ def op_gift(b, ip):
     if not isinstance(gid, str) or not re.fullmatch('[%s]{8}' % ABC, gid) or not isinstance(it, str) and what != 'kaudi': raise bad
     text = b.get('note'); text = clean_text(text) if isinstance(text, str) and text.strip() else ''
     with alone(me):
-        day = 'r:give:%s:%s' % (me, today()); (mine, theirs, sent, count, raw), box = db(['MGET', 's:' + me, 's:' + p, 'G:' + gid, day, 'u:' + p], ['HGETALL', 'g:' + p]); save, theirs, box = load(mine), load(theirs) or {}, [load(v) for v in pairs(box).values()]
+        day = 'r:give:%s:%s' % (me, today()); (mine, theirs, sent, count, raw), box = db(['MGET', 's:' + me, 's:' + p, 'G:' + gid, day, 'u:' + p], ['HGETALL', 'g:' + p]); late = overdue(box); save, theirs, box = load(mine), load(theirs) or {}, [load(v) for k, v in pairs(box).items() if k not in late]
         if sent:
             if sent != me + p: raise bad
             return {'save': save}
@@ -1380,7 +1389,7 @@ def op_gift(b, ip):
         else: raise bad
         if ours: moves_out(save, g.get('char', ''), g.get('piece', ''))
         w['gems'] -= GIFT_GEMS; save['rev'] += 5; t = int(now()); g.update(id=gid, note=text, by=u['name'], at=t, until=t + GIFT_LIFE); g['from'] = me          # 5: ahead of anything the phone changes in the same moment
-        db(['SET', 'G:' + gid, me + p, 'EX', 7 * 86400], ['SET', 's:' + me, dump(save)], ['HSET', 'g:' + p, gid, dump(g)], ['EXPIRE', 'g:' + p, GIFT_LIFE], ['INCR', day], ['EXPIRE', day, 86400], poke(p, 'T'), whole=True)          # it leaves one game and is on its way to the other, or nothing happens at all
+        db(['SET', 'G:' + gid, me + p, 'EX', 7 * 86400], ['SET', 's:' + me, dump(save)], *([['HDEL', 'g:' + p, *late]] if late else []), ['HSET', 'g:' + p, gid, dump(g)], ['EXPIRE', 'g:' + p, GIFT_LIFE], ['INCR', day], ['EXPIRE', day, 86400], poke(p, 'T'), whole=True)          # it leaves one game and is on its way to the other, or nothing happens at all
     ring(p, me, u['name'], 'gift'); return {'save': save}
 
 
@@ -1409,7 +1418,10 @@ def op_call(b, ip):
             return {}
         if not c: raise over
         return {'sdp': c.get('sdp2'), 'no': c.get('no', '')}
-    c = load(db(['GET', 'C:' + p])[0]); c = c if c and c['n'] == n and c['to'] == me and not c.get('sdp2') and not c.get('no') else None
+    c = load(db(['GET', 'C:' + p])[0]); c = c if c and c['n'] == n and c['to'] == me and not c.get('no') else None
+    if c and c.get('sdp2'):
+        if do == 'answer' and c['sdp2'] == b.get('sdp'): return {}          # asked twice, because the answer got lost: this phone has picked up already
+        c = None
     if do == 'no':
         if c: db(['SET', 'C:' + p, dump(dict(c, no='busy' if b.get('busy') else 'no')), 'XX', 'EX', 30])
         db(['HDEL', 'v:' + me, 'c' + p]); return {}
@@ -1502,7 +1514,7 @@ def talk(me, p, on, L, n, ticks=True):
 
 def pulse(me, V, asks, F, chat, here=True, got=None):
     """Says that this player is here, and what is new. chat: the friend whose chat is on the screen, so everything in it counts as read now. here: False when the game has said so a moment ago. got: what was read before, t: the signs of the friends, x: the messages, c: how many of mine are not opened yet, ticks: False when nobody asked for that."""
-    v, F, got = pairs(V), F or [], got or {}; chat = chat if chat in F else None; new = [k[1:] for k in v if k[0] == 'm' and k[1:] in F and k[1:] != chat]
+    v, F, got = pairs(V), F or [], got or {}; chat = chat if chat in F else None; new = [k[1:] for k, n in v.items() if k[0] == 'm' and int(n) > 0 and k[1:] in F and k[1:] != chat]
     calls = {k[1:]: load(d) for k, d in v.items() if k[0] == 'd' and k[1:] in F}; rings = {k[1:]: load(d) for k, d in v.items() if k[0] == 'c' and k[1:] in F}; old = ['d' + p for p, d in calls.items() if now() - d['t'] > INVITE] + ['c' + p for p, d in rings.items() if now() - d['t'] > CALL_RING] + (['m' + chat] if chat and 'm' + chat in v else [])
     T, U, last = [] if 't' in got else ['t:' + p for p in F], ['u:' + p for p in new], next((m[3] for m in map(load, got.get('x') or []) if m[0] != me), '') if chat else ''; ask = {'here': ['SET', 't:' + me, 1, 'EX', ONLINE] if F and here else 0, 'k': ['MGET', *T, *U] if T or U else 0,          # without friends nobody needs to know who is here
         'v': ['HDEL', 'v:' + me, *old] if old else 0, 'r': ['SET', 'R:%s:%s' % (chat, me), last, 'EX', SHOWN] if last else 0}; ask = {k: c for k, c in ask.items() if c}          # only what is needed, every command counts. r: the friend hears from op_peek how far I have read
@@ -1543,9 +1555,9 @@ def op_say(b, ip):
     else:          # somebody else was writing in this very moment. It can be this same message: when an answer takes long the phone sends it again, and the first one is still on its way. Then only the one that was there first stays
         L = db(['LRANGE', k, 0, CHAT_MOST + 9], ['EXPIRE', k, CHAT_LIFE])[0] or [m]; at = L.index(m) if m in L else 0
         if any(x[0] == me and x[3] == key for x in map(load, L[at + 1:])):
-            n = db(['LREM', k, 1, m], ['HINCRBY', 'v:' + p, 'm' + me, -1])[1]; L.remove(m)
-            if n < 1: db(['HDEL', 'v:' + p, 'm' + me])
-            return tell(L, max(0, n), True)
+            left = db(['LREM', k, 1, m], ['HINCRBY', 'v:' + p, 'm' + me, -1])[1]; L.remove(m)
+            if left < n - 1 + sum(load(x)[0] == me for x in L[:at]): left = db(['HINCRBY', 'v:' + p, 'm' + me, 1], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p))[0]          # too few: the friend has opened the chat since then. What is counted there now came later, and this one was never among it
+            return tell(L, max(0, left), True)
     ring(p, me, u['name'], 'say', n == 1, (on, bell, raw)); return tell(L, n, True)
 
 
@@ -1558,7 +1570,7 @@ def op_invite(b, ip):
     if got and now() - got['t'] <= INVITE:
         host = load(db(['GETDEL', 'c:' + got['room']])[0]); db(['HDEL', 'v:' + u['id'], 'd' + p])
         if host:
-            db(['DEL', 'm:' + u['id']]); d = start_duel(me, host)
+            db(['DEL', 'm:' + u['id']]); d = start_duel(me, host, got['room'])
             if d: return {'duel': d}
     if not on and not (bell and push_key()): raise Oops('away', name + ' is not online any more.')
     if sum(i in CARDS for i in (load(theirs) or {}).get('found') or {}) < 3: raise Oops('team', name + ' needs 3 characters before you can duel.')
@@ -1590,10 +1602,10 @@ def make_team(ids, save):
     return out
 
 
-def start_duel(a, z):
-    """a and z: {id, name, lv, team}. Returns the new duel's name, or None when z was taken by somebody else a moment ago."""
+def start_duel(a, z, room=''):
+    """a and z: {id, name, lv, team}. room: the code that brought them together, nothing when both looked for anyone, see op_leave. Returns the new duel's name, or None when z was taken by somebody else a moment ago."""
     d = code(12); order = list(STATS); random.SystemRandom().shuffle(order)
-    if not db(['SET', 'd:' + d, dump({'p': [a, z], 'order': order, 'coin': [secrets.randbelow(2) for _ in STATS], 't': now()}), 'EX', DUEL_LIFE], ['SET', 'm:' + a['id'], d, 'NX', 'EX', 60])[1]: db(['DEL', 'd:' + d]); return None          # first the duel, then the call, so nobody is called to a duel that is not there yet
+    if not db(['SET', 'd:' + d, dump({'p': [a, z], 'order': order, 'coin': [secrets.randbelow(2) for _ in STATS], 't': now(), 'room': room}), 'EX', DUEL_LIFE], ['SET', 'm:' + a['id'], d, 'NX', 'EX', 60])[1]: db(['DEL', 'd:' + d]); return None          # first the duel, then the call, so nobody is called to a duel that is not there yet
     if not db(['SET', 'm:' + z['id'], d, 'NX', 'EX', 60])[0]: take_back(d, a); return None
     return d
 
@@ -1619,20 +1631,19 @@ def op_find(b, ip):
         L = [load(x) for x in pairs(db(['HSET', WAITING, p, dump(me)], ['HGETALL', WAITING])[1]).values()]; old = [x['id'] for x in L if now() - x['t'] >= 3 * FRESH]; L = [x for x in L if x['id'] != p and now() - x['t'] < FRESH]
         if old: db(['HDEL', WAITING, *old])          # they closed the game without saying so. Long ago, so it is nobody who sits down again right now
         if not L: return {'duel': None}          # I sit there now, and whoever comes next finds me
-        z = random.choice(L); raw, n = db(['HGET', WAITING, z['id']], ['HDEL', WAITING, p, z['id']])
+        z = random.choice(L); raw, n = db(['HGET', WAITING, z['id']], ['HDEL', WAITING, p, z['id']], whole=True)
         if n == 2: d = start_duel(me, load(raw) or z)          # raw: they may have come back with other cards since I looked
         if d: return {'duel': d}
     db(['HSET', WAITING, p, dump(me)]); return {'duel': None}
 
 
 def op_leave(b, ip):
-    """Stop waiting. duel: somebody has called this player in the meantime. The game gives it up, so the other one does not sit there alone."""
-    u, = signed(b); p = u['id']; n, d = db(['HDEL', WAITING, p], ['GET', 'm:' + p]); c = b.get('room')
-    if isinstance(c, str) and re.fullmatch('[%s]{4}' % ABC, c):
-        r = load(db(['GET', 'c:' + c])[0])
-        if r and r['id'] == p: db(['DEL', 'c:' + c], *([['HDEL', 'v:' + r['to'], 'd' + p], poke(r['to'])] if r.get('to') else []))
-    elif not n and not d: time.sleep(0.4); d, = db(['GET', 'm:' + p])          # not in the room any more: when somebody takes them out in this very moment, the call comes right after it
-    return {'duel': called(d)}
+    """Stop looking for anyone, or with room: stop waiting for a friend there. duel: somebody has called this player to just that in the meantime. The game gives it up, so the other one does not sit there alone. A duel that began in another way is not touched."""
+    u, = signed(b); p, c = u['id'], b.get('room'); c = c if isinstance(c, str) and re.fullmatch('[%s]{4}' % ABC, c) else ''
+    there, d = db(['GET', 'c:' + c] if c else ['HDEL', WAITING, p], ['GET', 'm:' + p]); r = load(there) if c else None
+    if r and r['id'] == p: there = db(['DEL', 'c:' + c], *([['HDEL', 'v:' + r['to'], 'd' + p], poke(r['to'])] if r.get('to') else []))[0]
+    if not there and not d: time.sleep(0.4); d, = db(['GET', 'm:' + p])          # not there any more: when somebody takes them out in this very moment, the call comes right after it
+    m = load(db(['GET', 'd:' + d])[0]) if d and d[0] != '-' else None; return {'duel': d if m and m.get('room', c) == c else None}
 
 
 def op_room(b, ip):
@@ -1662,7 +1673,7 @@ def op_join(b, ip):
         d = called(db(['GET', 'm:' + u['id']])[0])
         if d: return {'duel': d}          # asked twice, because the answer got lost: we are in this duel already
         raise Oops('room', 'Somebody else was faster.' if host else 'No duel with this code. Codes work for 10 minutes.', 404)
-    db(['DEL', 'm:' + u['id']], ['HDEL', 'v:' + u['id'], 'd' + host['id']]); d = start_duel(me, host)
+    db(['DEL', 'm:' + u['id']], ['HDEL', 'v:' + u['id'], 'd' + host['id']]); d = start_duel(me, host, c)
     if not d: raise Oops('room', 'Your friend is already in a duel.')
     return {'duel': d}
 
@@ -1754,7 +1765,7 @@ def op_again(b, ip):
     if not new and 'team' in b and theirs != '0':
         brake('again', u['id'], 90, 600); mine = dump(ticket(b, u, load(db(['GET', 's:' + u['id']])[0]))); theirs = db(['SET', my, mine, 'EX', WISH], ['GET', their])[1]          # first my wish, then a look at the other one, so of two at the same moment at least one sees both
     if not new and all(w not in (None, '0') for w in (mine, theirs)) and db(['SET', k, '-', 'NX', 'EX', 10])[0]:
-        db(['DEL', 'm:' + u['id']]); new = start_duel(load(mine), load(theirs))
+        db(['DEL', 'm:' + u['id']]); new = start_duel(load(mine), load(theirs), '-')
         if not new: theirs = '0'; db(['DEL', k], ['SET', their, 0, 'EX', DUEL_LIFE])          # already in a duel with somebody else
         elif db(['SET', k, new, 'EX', DUEL_LIFE], ['GET', their])[1] == '0': db(['DEL', k]); take_back(new, *m['p']); new, theirs = None, '0'          # went away in this very moment
     return {'duel': new if new != '-' else None, 'want': theirs not in (None, '0'), 'gone': theirs == '0', 'pal': bool(marks[2 + foe])}
@@ -1865,8 +1876,8 @@ def adm_gift(b, me):
         if any(x['id'] == gid for x in L): return {}
         if len(L) >= OPEN_GIFTS: raise Oops('many', 'Five gifts to everyone are still open. Take one back first.')
         db(['SET', 'A:post', dump(L + [g])]); note(me, 'sent a gift to everyone: ' + what); return {}
-    p, u = target(b)
-    if db(['HSETNX', 'g:' + p, gid, dump(g)], ['EXPIRE', 'g:' + p, GIFT_LIFE], poke(p, 'T'))[0]: note(me, 'sent a gift: ' + what, u['name'])          # T: an open game looks at the server and finds it
+    p, u = target(b); late = overdue(db(['HGETALL', 'g:' + p])[0])
+    if db(['HSETNX', 'g:' + p, gid, dump(g)], ['EXPIRE', 'g:' + p, GIFT_LIFE], poke(p, 'T'), *([['HDEL', 'g:' + p, *late]] if late else []))[0]: note(me, 'sent a gift: ' + what, u['name'])          # T: an open game looks at the server and finds it
     return {}
 
 
@@ -1967,7 +1978,7 @@ OPS = {k[3:]: f for k, f in list(globals().items()) if k.startswith('op_')}
 
 def answer(raw, ip):
     """bytes in, (status, dict) out"""
-    _call.ip, _call.op, _call.who, _call.n = ip, '', '', 0
+    _call.ip, _call.op, _call.who, _call.n, _call.paid = ip, '', '', 0, []
     try:
         brake('all', ip, *ALL)
         try: b = json.loads(raw)
@@ -1975,7 +1986,10 @@ def answer(raw, ip):
         what = b.get('op') if isinstance(b, dict) else None; op = OPS.get(what) if isinstance(what, str) else None
         if not op: raise Oops('bad', 'Could not read that.')
         _call.op = what; may_ask(what, b); return 200, dict(op(b, ip), ok=True)
-    except Oops as e: return e.status, e.body
+    except Oops as e:
+        if e.body['code'] == 'busy' and _call.paid:          # nothing was done, so these tries were none
+            with contextlib.suppress(Exception): db(*[c for k, secs in _call.paid for c in (['DECR', k], ['EXPIRE', k, secs])])
+        return e.status, e.body
     except Exception as e:
         print('error', type(e).__name__, e); return 500, {'ok': False, 'code': 'broken', 'text': 'Something went wrong. Please try again.'}
     finally:
