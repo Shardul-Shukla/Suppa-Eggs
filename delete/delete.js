@@ -17,7 +17,8 @@ form.addEventListener('submit', async e => {
   try {
     const r = await ask('enter', { name: n, password, kit: 3 }); me = { id: r.id, secret: r.secret };
     try { await ask('delete', Object.assign({ password }, me)); } catch (x) {
-      if (x.code !== 'net' && x.code !== 'broken') throw x; let gone = false; try { await ask('login', Object.assign({ kit: 3 }, me)); } catch (y) { gone = y.code === 'auth'; } if (!gone) throw x;          // no answer: it may have worked all the same, so look
+      if (!['net', 'broken', 'auth'].includes(x.code)) throw x; let free = false; try { await ask('name', { name: r.name }); free = true; } catch (_) {}          // no answer, or the browser asked twice by itself and this login was over by then: it may have worked all the same, so look. The name is free only when the ID is gone. A login that ended proves nothing, because a new password ends it too
+      if (!free) throw x.code === 'auth' ? {} : { text: 'No answer came, so we do not know if it worked. Please try again in a minute. If this page then says that name and password do not belong together, your ID is deleted.' };
     }
     $('gone').textContent = r.name + ' is deleted'; form.hidden = true; $('done').hidden = false; pass.value = ''; $('gone').focus();
   } catch (x) {
