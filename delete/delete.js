@@ -15,10 +15,10 @@ form.addEventListener('submit', async e => {
   if (!$('yes').checked) { tell('Please tick the box first, so nothing is deleted by mistake.'); $('yes').focus(); return; }
   go.disabled = true; tell('One moment…', true); let me = null;
   try {
-    const r = await ask('enter', { name: n, password, kit: 3 }); me = { id: r.id, secret: r.secret };
+    const r = await ask('enter', { name: n, password, kit: 3 }), lost = x => x.code === 'net' || x.code === 'broken'; me = { id: r.id, secret: r.secret };
     try { await ask('delete', Object.assign({ password }, me)); } catch (x) {
-      if (!['net', 'broken', 'auth'].includes(x.code)) throw x; let free = false; try { await ask('name', { name: r.name }); free = true; } catch (_) {}          // no answer, or the browser asked twice by itself and this login was over by then: it may have worked all the same, so look. The name is free only when the ID is gone. A login that ended proves nothing, because a new password ends it too
-      if (!free) throw x.code === 'auth' ? {} : { text: 'No answer came, so we do not know if it worked. Please try again in a minute. If this page then says that name and password do not belong together, your ID is deleted.' };
+      if (!lost(x)) throw x.code === 'auth' ? {} : x;          // auth: this login ended a moment ago, for example because of a new password. That deletes nothing
+      try { await ask('delete', Object.assign({ password }, me)); } catch (y) { throw lost(y) || y.code === 'busy' ? { text: 'No answer came, so we do not know if it worked. Please try again in a minute. If this page then says that name and password do not belong together, your ID is deleted.' } : y.code === 'auth' ? {} : y; }          // no answer, so it may have worked all the same. Asking again is safe: the server knows for some minutes which login has deleted its ID
     }
     $('gone').textContent = r.name + ' is deleted'; form.hidden = true; $('done').hidden = false; pass.value = ''; $('gone').focus();
   } catch (x) {
