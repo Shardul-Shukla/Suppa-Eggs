@@ -7,6 +7,7 @@ try { localStorage.removeItem(KEY); } catch (_) {}          // the first panel c
 let who = null; try { const v = JSON.parse(localStorage.getItem('supeggs.id')); if (v && v.id && v.secret) who = { id: v.id, secret: v.secret }; } catch (_) {}
 let code = '', me = '', tab = 'home', turn = 0; try { code = sessionStorage.getItem(KEY) || ''; } catch (_) {}          // the code is forgotten when this tab or the app is closed
 function h(tag, props, ...kids) { const e = document.createElement(tag); Object.entries(props || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); }); kids.flat().forEach(c => { if (c != null && c !== false) e.append(c); }); return e; }
+const WHY = { rude: 'Mean or rude', private: 'Asks for private things', adult: 'Sexual or scary', name: 'Bad name', cheat: 'Cheating or spam', other: 'Something else' };          // the same as in js/friends.js, and WHYS in api/index.py
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => ABC[v & 31]).join(''), num = v => Number(v || 0).toLocaleString('en-IN');
 const when = t => (t ? new Date(t * 1000).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'never'), cap = s => s[0].toUpperCase() + s.slice(1);
 let tT = 0; function toast(s) { const t = document.getElementById('toast'); t.textContent = s; t.classList.add('on'); clearTimeout(tT); tT = setTimeout(() => t.classList.remove('on'), 3200); }
@@ -59,11 +60,30 @@ function usage(d) {                                     // how much of the datab
     [h('progress', { max: d.most, value: Math.min(d.used, d.most), 'aria-label': 'Used this month' }), h('p', { class: 'sm' }, 'About ' + num(d.used) + ' of ' + num(d.most) + ' commands are used. ' + (!L.length ? 'Tomorrow this also says if it is enough for the month.' : short ? 'At this pace they are used up around ' + last + '. Then nobody can play online until the next month.' : 'At this pace they last for the whole month.') + ' The exact number is in Upstash.')]];
 }
 function home(d) {
-  const t = d.days[0], [line, more] = usage(d); frame(
+  const t = d.days[0], [line, more] = usage(d), reports = h('section', { class: 'card' }, h('h2', {}, 'Reports'), d.told.length ? h('ul', { class: 'list' }, d.told.map(told)) : h('p', { class: 'sm' }, 'None right now. When a player reports somebody, you find it here.'), d.reports > d.told.length ? h('p', { class: 'sm' }, 'The newest ' + d.told.length + ' of ' + num(d.reports) + '.') : null);
+  frame(d.reports ? reports : null,
     h('section', { class: 'card' }, h('h2', {}, 'Today'), box([[num(d.players), 'players'], [num(d.online), 'playing now'], [num(t.played), 'played today'], [num(t.new), 'new today'], [num(t.duels), 'online duels today']])),
     h('section', { class: 'card' }, h('h2', {}, 'The last 7 days'), h('table', {}, h('thead', {}, h('tr', {}, ['Day', 'New', 'Played', 'Duels', 'Database'].map(s => h('th', { scope: 'col' }, s)))), h('tbody', {}, d.days.map(v => h('tr', {}, h('td', {}, new Date(v.day + 'T12:00').toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short' })), h('td', {}, num(v.new)), h('td', {}, num(v.played)), h('td', {}, num(v.duels)), h('td', {}, num(v.used)))))), h('p', { class: 'sm' }, 'Only players with an ID count. Played and Duels are counted since the panel went in. Database is about how many commands were used that day. Days change at midnight in India.')),
+    d.reports ? null : reports,
     h('section', { class: 'card' }, h('h2', {}, 'Is everything running?'), h('ul', { class: 'list' }, h('li', {}, 'Server and database', h('span', { class: 'tag ' + (d.ms < 1500 ? 'on' : 'bad') }, d.ms < 1500 ? 'fine' : 'slow, ' + num(d.ms) + ' ms')), h('li', {}, 'Phone notifications', h('span', { class: 'tag ' + (d.bell ? 'on' : 'bad') }, d.bell ? 'fine' : 'off')), line), more),
     h('section', { class: 'card' }, h('h2', {}, 'Newest players'), d.newest.length ? h('ul', { class: 'list' }, d.newest.map(row)) : h('p', { class: 'sm' }, 'Nobody has made an ID yet.')));
+}
+
+/* ---------- Reports: what players tell us about others ---------- */
+const whys = r => r.why.flatMap(w => [h('span', { class: 'tag bad' }, WHY[w] || w), ' ']), look = rid => go('home', () => call('report', { rid }), report);
+const told = r => h('li', {}, h('span', {}, h('b', {}, r.name), ' ', whys(r), r.gone ? h('span', { class: 'tag' }, 'deleted') : null, h('br'), h('span', { class: 'sm' }, 'from ' + r.from + ', ' + when(r.t))), btn('Open', async () => { try { await look(r.id); } catch (x) { if (x.code === 'nobody') await show('home'); throw x; } }, 'quiet'));          // nobody: the other one of you has closed it in the meantime
+function report(d) {                                     // one report with everything in it, and what can be done about it
+  const r = d.report, p = d.player, again = () => look(r.id), name = p ? p.name : r.name;
+  frame(h('section', { class: 'card' }, h('h2', {}, name), h('p', {}, whys(r), p ? null : h('span', { class: 'tag' }, 'deleted')), h('p', { class: 'sm' }, 'Reported by ' + r.from + ', ' + when(r.t) + '.' + (name !== r.name ? ' The name was ' + r.name + ' then.' : '') + (p ? '' : ' The ID is deleted, so all you can do is close this.')),
+      r.text.length ? r.text.map(t => h('blockquote', {}, t)) : h('p', { class: 'sm' }, r.from + ' wrote nothing about it.'),
+      h('div', { class: 'row' }, btn('Close report', async () => {
+        if (!(await sure('Close this report?', 'Do this when you are finished with it. The report is deleted, and only a line in the history stays.', 'Close it'))) return; try { await call('done', { rid: r.id }); } catch (x) { if (x.code !== 'nobody') throw x; } await show('home'); toast('The report is closed.'); }, 'primary'), p ? btn('Open player', () => open(p.id)) : null)),
+    h('section', { class: 'card' }, h('h2', {}, 'Their chat'), r.chat.length ? h('ul', { class: 'list' }, r.chat.map(([theirs, t, s]) => h('li', {}, h('span', {}, h('b', {}, theirs ? name : r.from), ' ', h('span', { class: 'sm' }, when(t)), h('br'), s)))) : h('p', { class: 'sm' }, 'No messages came with this report.')),
+    ...(!p ? [] : p.boss ? [h('section', { class: 'card' }, h('p', { class: 'sm' }, 'This is an admin. Admins cannot be banned or removed.'))] : [nameCard(p, again), banCard(p, again)]), h('div', {}, btn('Back to Home', () => show('home'))));
+}
+function nameCard(p, again) {                            // for an ID name that breaks the rules
+  return h('section', { class: 'card' }, h('h2', {}, 'Take the name away'), p.lost ? h('p', { class: 'sm' }, 'This is done. The player can pick a new name for free.') : [h('p', { class: 'sm' }, 'For a bad ID name. The player is called Player and a number at once, and can pick a new name for free. Nobody can have the old name again, and nothing else changes.'), h('div', {}, btn('Take it away', async () => {
+    if (!(await sure('Take the name ' + p.name + ' away?', 'The player gets a plain name at once. You cannot give the old one back.', 'Take it away', true))) return; const r = await call('rename', { pid: p.id, sure: true }); await again(); toast('The player is called ' + r.name + ' now.'); }, 'danger'))]);
 }
 
 /* ---------- Players ---------- */
@@ -77,7 +97,7 @@ function player(p) {
   frame(h('section', { class: 'card' }, h('h2', {}, p.name), h('p', {}, p.boss ? h('span', { class: 'tag' }, 'admin') : null, ' ', p.on ? h('span', { class: 'tag on' }, 'plays now') : h('span', { class: 'sm' }, 'Last played ' + when(p.seen))), box([[p.lv, 'level'], [got.length + ' / ' + SUP.chars.length, 'characters'], [num(p.kaudi), 'Kaudi'], [num(p.gems), 'Gems'], [num(p.hearts), 'Hearts'], [num(p.wins), 'online wins'], [num(p.friends), 'friends']]),
       h('p', { class: 'sm' }, 'ID made ' + when(p.at) + '. ' + (p.pass ? 'Has a password.' : 'Has no password yet.') + ' Notifications are ' + (p.bell ? 'on.' : 'off.') + ' The numbers are from the last online save.'), h('p', {}, h('b', {}, 'Eggs in the bag: '), what({ eggs: p.eggs }) || 'none'), h('details', {}, h('summary', {}, 'Characters'), h('p', {}, got.length ? got.map(([i, n]) => (NAMES[i] || i) + (n > 1 ? ' ×' + n : '')).join(', ') : 'None yet.'))),
     h('section', { class: 'card' }, h('h2', {}, 'Send a gift'), giftForm(p.id, p.name, again)), p.gifts.length ? h('section', { class: 'card' }, h('h2', {}, 'Not opened yet'), h('ul', { class: 'list' }, p.gifts.map(g => giftRow(g, p.id, again)))) : null,
-    p.boss ? null : banCard(p, again),
+    p.boss ? null : nameCard(p, again), p.boss ? null : banCard(p, again),
     p.boss ? h('section', { class: 'card' }, h('p', { class: 'sm' }, 'This is an admin. Admins cannot be banned or removed.')) : h('section', { class: 'card' }, h('h2', {}, 'Remove this player'), h('p', { class: 'sm' }, 'Deletes the ID, the online game, friends and chats for good. The name is free again. The game on their phone stays, and they can make a new ID.'), h('div', {}, btn('Delete player', async () => {
       const name = await typed('Delete ' + p.name + '?', 'This cannot be undone, and we cannot bring the online game back.', p.name, 'Delete'); if (name === null) return; await call('remove', { pid: p.id, name, sure: true }); await show('players'); toast(p.name + ' was removed.'); }, 'danger'))),
     h('div', {}, btn('Back to all players', () => show('players'))));
