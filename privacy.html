@@ -9,17 +9,31 @@
 <style>
 @font-face { font-family: Lilita; src: url(fonts/lilita-one.woff2) format('woff2'); font-display: swap; }
 @font-face { font-family: NunitoS; src: url(fonts/nunito.woff2) format('woff2'); font-weight: 200 1000; font-display: swap; }
-body { margin: 0; background: #4A261A; color: #3A1C12; font: 600 1.05rem/1.55 NunitoS, system-ui, sans-serif; }
+body { margin: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); background: #4A261A; color: #3A1C12; font: 600 1.05rem/1.55 NunitoS, system-ui, sans-serif; }
 main { max-width: 40rem; margin: 24px auto; padding: 24px; box-sizing: border-box; background: #FFF6E6; border: 3px solid #3A1C12; border-radius: 22px; }
 @media (max-width: 44rem) { main { margin: 12px; padding: 18px; } }
 h1, h2 { font-family: Lilita, sans-serif; font-weight: 400; line-height: 1.15; } h1 { margin: 0 0 4px; font-size: 1.9rem; } h2 { margin: 24px 0 4px; font-size: 1.3rem; }
-p, ul { margin: 6px 0; } ul { padding-left: 1.2em; } a { color: #8A2B12; }
+p, ul, ol { margin: 6px 0; } ul { padding-left: 1.2em; } ol { padding-left: 1.5em; } a { color: #8A2B12; }
 </style>
 </head>
 <body>
 <main>
 <h1>SupEggs and your privacy</h1>
 <p>Last changed on 28 December 2026.</p>
+
+<h2>Who we are, and who can play</h2>
+<p>SupEggs is made by two people, Ary and Takku. There is no company behind it.</p>
+<p>You can make an ID when you are 13 or older, and friends, chat, calls and duels with real players only work with an ID. That is why the game asks how old you are first. Your answer stays on your phone. Our server only notes that you are old enough and have said yes to our rules. Younger players can play without an ID. Then the game stays on their phone, and nobody can write to them or call them.</p>
+
+<h2>Our rules</h2>
+<ol>
+<li><b>Be kind.</b> No insults, no threats, no bullying.</li>
+<li><b>Keep private things private.</b> No full name, address, school, phone number or password.</li>
+<li><b>Nothing sexual, violent or hateful.</b> Also not in names, notes and calls.</li>
+<li><b>No ads, no selling, no cheating.</b></li>
+<li><b>Somebody breaks the rules?</b> Tap Report. Ary and Takku look at it, and may ban or remove the player.</li>
+</ol>
+<p>When an ID name breaks the rules, we can take it away. The player then gets a plain name and can pick a new one for free. Nobody can use the old name again.</p>
 
 <h2>What stays on your phone</h2>
 <p>Your phone or browser keeps your game in its storage, so it starts at once and goes on without internet. The game asks if it may stay there, so it is not cleared when space is low. It cannot see your photos, contacts or other files.</p>
@@ -34,12 +48,17 @@ p, ul { margin: 6px 0; } ul { padding-left: 1.2em; } a { color: #8A2B12; }
 <li>gifts between friends until they are opened: what is in them, who sent them and the note</li>
 <li>the last 50 messages of each chat with a friend. A chat is deleted 7 days after its last message, or at once when you stop being friends</li>
 <li>if you turn on notifications: the address your browser gives us to reach this device, until you turn them off, log out or delete your ID</li>
+<li>that you are old enough for an ID and have said yes to our rules. Your age is not in it</li>
+<li>reports about players, see below</li>
 <li>if you are banned: until when, and the reason</li>
 <li>a scrambled copy of your password. We cannot read your password, so we also cannot send it to you</li>
 </ul>
-<p>The two makers of the game, Ary and Takku, can see your ID name, level, coins, eggs, characters, duel wins and when you last played, for example to help you or to send you a present. They do not see your password or your chats there.</p>
-<p>Chat messages are only shown to you and your friend. Your friend can see if you have opened their messages, and when you are typing. They are not locked with a secret key, so we could technically read them on our server. Do not send anything private.</p>
+<p>The two makers of the game, Ary and Takku, can see your ID name, level, coins, eggs, characters, duel wins and when you last played, for example to help you or to send you a present. They do not see your password, and they see chat messages only when a player sends them along with a report. The game keeps a short history of what the two do there, for example a present or a ban, with the ID name of the player.</p>
+<p>Chat messages are only shown to you and your friend. Your friend can see if you have opened their messages, and when you are typing. They are not locked with a secret key, so we could technically read them on our server. We only look at messages that come with a report. Do not send anything private.</p>
 <p>To stop people from trying too often or making many IDs at once, the server also keeps a scrambled form of your internet address for up to one day.</p>
+
+<h2>Reports</h2>
+<p>You can report a player on their page, in the chat and after a duel. Ary and Takku then see who is reported, by whom and when, the reason, and what you write about it. If you leave the tick there, the last messages of your chat with this player go along, 30 at most. The other player does not hear of it from us. When we are finished with a report, we delete it. The others go away by themselves after 90 days. A report stays that long even when one of the two deletes their ID.</p>
 
 <h2>Voice calls</h2>
 <p>Only friends can call you, and you decide each time if you answer. The game asks for your microphone only for a call, and lets it go when the call ends. We never record or hear a call. The voices go directly from phone to phone and are locked on the way. For this your friend's phone learns the internet address of yours. To find that address, your phone asks a helper of Google or Cloudflare. Our server only passes on what the two phones need to find each other, and forgets it after about a minute.</p>
@@ -48,11 +67,12 @@ p, ul { margin: 6px 0; } ul { padding-left: 1.2em; } a { color: #8A2B12; }
 <p>Everybody with an ID can find you by your ID name and open your player page. It shows your level, duel wins, how many friends you have, how many characters you found and eggs you opened, three of your characters, and the month you started. It never shows who your friends are. In a duel the other player sees the cards you play, and afterwards if you would like a rematch or went away. Friends also see if you are playing right now or when you last played, and the messages and gifts you send them. Only players you accepted as friends can write to you or call you. Whoever you block cannot do that and does not find your page any more. Please do not use your full real name as your ID name.</p>
 
 <h2>Who helps us</h2>
-<p>The game runs on Vercel and its database is at Upstash. They keep the data for us, and may keep short technical logs that include internet addresses. We do not sell your data, and the game has no ads.</p>
+<p>The game runs on Vercel and its database is at Upstash. They keep the data for us, on computers that can be in other countries, and may keep short technical logs that include internet addresses. Everything between your phone and our server travels encrypted. We do not sell your data, and the game has no ads.</p>
 <p>Notifications are off until you turn them on. They travel through the push service of your browser, for example from Google, Apple, Mozilla or Microsoft. What we hand them is empty, with no name and no message in it. Your phone then asks our server which friend it is about. The notification shows the name of your friend, but never the message.</p>
 
 <h2>Taking it back</h2>
-<p>Open your player page and tap <b>Delete my ID</b>. The game asks for your password, so nobody else can do it for you. Your name, password, game, friends and chats are then removed from our server. During a ban this has to wait until the ban is over.</p>
+<p>Open your player page and tap <b>Delete my ID</b>. The game asks for your password, so nobody else can do it for you. Your name, password, game, friends and chats are then removed from our server. During a ban this has to wait until the ban is over, at most 30 days.</p>
+<p>You do not have the game any more? Then use the page <a href="/delete/">Delete your SupEggs ID</a>. It also says what stays a little longer, and why.</p>
 <p><b>Log out</b> ends the login of this device and its notifications. Your game stays on our server, so you can come back with your ID name and password.</p>
 <p>An ID that was never played goes away by itself after 30 days.</p>
 
