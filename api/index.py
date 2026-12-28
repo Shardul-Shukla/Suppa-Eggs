@@ -10,7 +10,7 @@ p: the devices that get notifications, j: there are some, l: what the last notif
 And n:<name> says which User ID has that name. names:find is the list the search looks through.
 k: somebody is changing this player's game right now. N: the nicknames a player gave to friends, C: the voice call this player is starting, T:<a>:<b> b is typing to a right now, G:<gift> this gift was sent.
 d: a duel, p: what was chosen in it, e: it is over. R:<duel> the rematch, with 0 or 1 behind it whether that side would like one, and with f0 or f1 that it asked to be friends.
-r: counts tries. A: is for the admin panel: A:ids everybody, A:p:<day> and A:d:<day> players and duels of a day, A:post gifts to everyone, A:log the history, A:who: whose the panel is, A:no: wrong codes, A:use commands for the database per day, A:new the IDs made lately.
+r: counts tries. A: is for the admin panel: A:ids everybody, A:p:<day> and A:d:<day> players and duels of a day, A:post gifts to everyone, A:log the history, A:who: whose the panel is, A:no: wrong codes, A:use commands for the database per day, A:new the IDs made lately, A:reps the open reports and A:rep:<about><from> each of them.
 """
 import base64, contextlib, difflib, hashlib, hmac, json, math, os, random, re, secrets, threading, time, unicodedata, urllib.error, urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -34,6 +34,8 @@ HOLD = 40                                         # seconds a player stays locke
 CHAT_MOST, CHAT_LIFE, CHAT_LEN, SHOWN = 50, 7 * 86400, 140, 600          # messages kept per chat, for how long after the last one, letters per message, and seconds a friend with the chat open can hear that I have read theirs
 GIFT_GEMS, GIFT_KAUDI, GIFTS_DAY, GIFT_BOX, GIFT_KEEP = 2, (100, 10000), 10, 20, 3          # price of a gift to a friend, the same as giftGems in js/config.js, least and most Kaudi in one, gifts a day, most waiting for one player, and characters everybody keeps
 CALL_RING, CALL_SDP = 45, 12000                   # seconds a voice call rings, and the longest description of a connection
+WHYS = ('rude', 'private', 'adult', 'name', 'cheat', 'other')          # what a player can be reported for, the same as in js/friends.js and admin/admin.js
+REPORTS_DAY, REPORT_CHAT, REPORT_KEEP = 10, 30, 90 * 86400          # reports from one player a day, messages of the chat that go with one, and seconds it is kept at most
 # rarity, HP, Attack, Defense, Speed. The same numbers as in js/characters.js, tools/check_server.py compares them
 CARDS = {
     'mossle': ('common', 48, 14, 10, 8), 'pebblo': ('common', 58, 10, 18, 4), 'dotty': ('common', 46, 15, 9, 14), 'nibbin': ('common', 40, 16, 7, 20), 'baku': ('common', 54, 13, 13, 7),
@@ -101,7 +103,7 @@ def played(p, was=None):
 # It counts in the memory of this program, so saying no costs the database nothing. Vercel may run a few copies at once, each with a count of its own. That is good enough against floods. What has to be exact is counted in the database too, see limit().
 ALL, MISS, COST = (900, 60), (60, 600), ((8000, 3600), (40000, 86400))          # most from one address: requests, requests with a wrong code, and commands for the database in an hour and in a day. Each with its seconds. Many phones share one address at a mobile network, so this is far more than one player needs
 ONE = (150, 60)                                   # most requests from one device
-RATE = {'login': (40, 600), 'play': (30, 60), 'save': (30, 60), 'got': (30, 60), 'tune': (30, 3600), 'friends': (60, 60), 'nick': (60, 3600), 'search': (90, 60), 'profile': (120, 600), 'gift': (20, 60), 'beat': (60, 60), 'say': (30, 60),
+RATE = {'login': (40, 600), 'play': (30, 60), 'save': (30, 60), 'got': (30, 60), 'tune': (30, 3600), 'friends': (60, 60), 'nick': (60, 3600), 'search': (90, 60), 'profile': (120, 600), 'report': (20, 600), 'gift': (20, 60), 'beat': (60, 60), 'say': (30, 60),
     'invite': (20, 600), 'room': (30, 600), 'find': (40, 60), 'admin': (60, 60), 'name': (600, 600)}          # and for these in particular
 OPEN = ('ping', 'name', 'create', 'enter', 'tunekey')          # these need no ID, so they are counted per address
 COUNTS, _count, _gate = 20000, {}, threading.Lock()          # most counts kept at once
@@ -777,7 +779,7 @@ def op_name(b, ip):
 
 
 def op_create(b, ip):
-    """A new player with a new game. What the phone played before that does not count, nobody could check it. The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name."""
+    """A new player with a new game. What the phone played before that does not count, nobody could check it. The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name. rules: the player is old enough and has said yes to our rules, see op_agree."""
     key = b.get('key'); key = key if isinstance(key, str) and re.fullmatch('[%s]{16}' % ABC, key) else None
     name = new_name(b.get('name')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; old_names(); may_have(name); limit('new', ip, *NEW[0]); limit('newday', ip, *NEW[1]); v = scramble(v) if has else None
     for _ in range(6):
@@ -786,13 +788,27 @@ def op_create(b, ip):
             p = db(['GET', name_key(name)])[0]; u = load(db(['GET', 'u:' + p])[0]) if key and p else None
             if u and hmac.compare_digest(u['hash'], digest(key)):
                 if has: db(['SET', 'b:' + p, v])
-                return {'id': p, 'secret': key, 'name': u['name'], 'pass': has, 'save': load(db(['GET', 's:' + p])[0]), 'now': ms()}
+                return {'id': p, 'secret': key, 'name': u['name'], 'pass': has, 'rules': bool(u.get('rules')), 'save': load(db(['GET', 's:' + p])[0]), 'now': ms()}
             raise taken(name)
-        t = int(now())
-        if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': t}), 'NX'])[0]:
-            save = new_game(pid, ms()); db(['MSET', 's:' + pid, dump(save), *seen(pid, save)[1:], *(['b:' + pid, v] if has else [])], listed(name, pid), ['SADD', 'A:ids', pid], ['RPUSH', 'A:new', '%s %d' % (pid, t)], *played(pid)); tidy_up(); return {'id': pid, 'secret': secret, 'name': name, 'pass': has, 'save': save, 'now': ms()}
+        t, yes = int(now()), b.get('rules') is True
+        if db(['SET', 'u:' + pid, dump({'name': name, 'hash': digest(secret), 'at': t, **({'rules': 1} if yes else {})}), 'NX'])[0]:
+            save = new_game(pid, ms()); db(['MSET', 's:' + pid, dump(save), *seen(pid, save)[1:], *(['b:' + pid, v] if has else [])], listed(name, pid), ['SADD', 'A:ids', pid], ['RPUSH', 'A:new', '%s %d' % (pid, t)], *played(pid)); tidy_up(); return {'id': pid, 'secret': secret, 'name': name, 'pass': has, 'rules': yes, 'save': save, 'now': ms()}
         db(['DEL', name_key(name)])
     raise busy()
+
+
+def op_agree(b, ip):
+    """This player is old enough and has said yes to our rules. Before that nobody can chat, send gifts or call. The age itself stays on the phone."""
+    p = signed(b)[0]['id']
+    with alone(p, 4):
+        u = load(db(['GET', 'u:' + p])[0])
+        if not u: raise Oops('auth', NO, 401)
+        if not u.get('rules'): u['rules'] = 1; db(['SET', 'u:' + p, dump(u)])
+    return {}
+
+
+def agreed(u):
+    if not u.get('rules'): raise Oops('rules', 'There are rules for friends and chat now. Please close the game, open it again and tap Friends to read them.', 403)
 
 
 def tidy_up():
@@ -829,7 +845,8 @@ def hello(u, save, b, has, wins, was, all_, **got):
     got.update(zip(ask, db(*ask.values(), seen(p, save), *played(p, was)))); asks, owner, box = got['asks'], got['owner'], got['box']
     if not owner and db(['SET', key, p, 'NX'])[0]: owner = p
     got = (save or {}).get('x'); got = got.get('got') if isinstance(got, dict) else None; got = got if isinstance(got, list) else []; gifts = [x for x in map(load, pairs(box).values()) if x['until'] > now()] + [x for x in open_gifts(all_) if u.get('at', 0) <= x['at']]
-    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p, 'pass': bool(has), 'save': save, 'gifts': [x for x in gifts if x['id'] not in got and (kit or 'from' not in x)], 'boss': bool(u.get('boss') or owner == p and key in BOSSES), 'now': ms()}          # free: somebody else had this name first, so a new one costs nothing
+    boss_ = bool(u.get('boss') or owner == p and key in BOSSES)
+    return {'id': p, 'name': u['name'], 'wins': int(wins or 0), 'asks': asks, 'free': owner != p or bool(u.get('lost')), 'lost': bool(u.get('lost')), 'pass': bool(has), 'rules': bool(u.get('rules')), 'save': save, 'gifts': [x for x in gifts if x['id'] not in got and (kit or 'from' not in x)], 'boss': boss_, **({'reports': db(['SCARD', 'A:reps'])[0]} if boss_ else {}), 'now': ms()}          # free: somebody else had this name first, or Ary or Takku took it away, so a new one costs nothing. lost: only the second of these
 
 
 def open_gifts(raw): return [x for x in load(raw) or [] if x['until'] > now()]          # the ones for everybody
@@ -870,14 +887,19 @@ def op_rename(b, ip):
     may_have(name, pid, u)
     with alone(pid):          # one at a time, so nobody ends up with two names
         raw, save = db(['MGET', 'u:' + pid, 's:' + pid])[0]; u, save = load(raw) or u, load(save)          # once more, now that nothing else changes it
-        old, new = name_key(u['name']), name_key(name); mine = db(['GET', old])[0] == pid; price = NAME_GEMS if mine else 0; w = (save or {}).get('w'); have = w.get('gems') if isinstance(w, dict) else 0
+        old, new = name_key(u['name']), name_key(name); mine = db(['GET', old])[0] == pid; price = NAME_GEMS if mine and not u.get('lost') else 0; w = (save or {}).get('w'); have = w.get('gems') if isinstance(w, dict) else 0
         if price and not (isinstance(have, int) and have >= price): raise Oops('gems', 'A new name costs %d Gems.' % price)
         if not (new == old and mine) and not db(['SET', new, pid, 'NX'])[0]: raise taken(name)
-        todo = [unlisted(u['name'], pid), listed(name, pid)]; u['name'] = name; todo.append(['SET', 'u:' + pid, dump(u)])
+        todo = [unlisted(u['name'], pid), listed(name, pid), *let_go(u)]; u['name'] = name; todo.append(['SET', 'u:' + pid, dump(u)])
         if price: hearts(save); w['gems'] = have - price; save['rev'] += 1; todo.append(['SET', 's:' + pid, dump(save)])
         if mine and new != old: todo.append(['DEL', old])
         db(*todo)
     return {'name': name, 'price': price, 'rev': save['rev'] if save else 0, 'save': save if save and 'q' in save else None}
+
+
+def let_go(u):
+    """The name Ary or Takku took away from this player stays closed for everybody, but from now on it says nothing about who had it. See adm_rename."""
+    k = u.pop('lost', ''); return [['SET', k, '-']] if k.startswith('n:') else []
 
 
 def op_delete(b, ip):
@@ -906,7 +928,7 @@ def wipe(p, u):
     """Removes a player and every trace of them. The name is free again."""
     key = name_key(u['name']); F, I, O, owner, q = db(['SMEMBERS', 'f:' + p], ['SMEMBERS', 'i:' + p], ['SMEMBERS', 'o:' + p], ['GET', key], ['GET', 'q']); q = load(q)
     db(*([c for x in F for c in unchat(p, x)] + [['SREM', 'f:' + x, p] for x in F] + [['SREM', 'o:' + x, p] for x in I] + [['SREM', 'i:' + x, p] for x in O]
-        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:', 'N:', 'C:')] + ([key] if owner == p else []), unlisted(u['name'], p), ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p], ['LREM', 'A:new', 0, '%s %d' % (p, u.get('at', 0))]]))          # ids and new are from the first admin page
+        + [['DEL'] + [k + p for k in ('u:', 's:', 'w:', 'm:', 'g:', 'a:', 'f:', 'i:', 'o:', 'h:', 'b:', 't:', 'v:', 'n:', 'p:', 'j:', 'l:', 'N:', 'C:')] + ([key] if owner == p else []), *let_go(u), unlisted(u['name'], p), ['SREM', 'A:ids', p], ['DEL', 'A:no:' + p], ['SREM', 'ids', p], ['LREM', 'new', 0, p], ['LREM', 'A:new', 0, '%s %d' % (p, u.get('at', 0))]]))          # ids and new are from the first admin page
     if q and q['id'] == p: db(['DEL', 'q'])
 
 
@@ -945,7 +967,7 @@ def op_enter(b, ip):
     name, v = b.get('name'), b.get('password'); limit('enter', ip, 60, 600)
     if not isinstance(name, str) or not isinstance(v, str) or not 0 < len(name) <= 40 or not 0 < len(v) <= 200: raise Oops('wrong', 'Type your ID name and your password.', 401)
     old_names(); key = name_key(name); limit('pass', key + ' ' + ip, 10, 900); limit('passes', key, 100, 900); no = Oops('wrong', 'This name and password do not belong together.', 401)          # few tries from one place, more from all places together, so nobody can easily keep somebody else out by typing wrong passwords
-    p = db(['GET', key])[0]
+    p = (db(['GET', key])[0] or '').lstrip('-')          # -: this name was taken away from the player, see adm_rename
     if not p: raise no
     raw, save, *more = db(['MGET', 'u:' + p, 's:' + p, *[k + p for k in HELLO], 'A:post'])[0]; u, pw = load(raw), more[0]
     if not u: raise no
@@ -978,7 +1000,7 @@ EC_P, EC_N = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1, 0xffffffff00000000fff
 EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
 PUSH_TO = re.compile(r'https://(?:fcm\.googleapis\.com|jmt17\.google\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)/[!-~]{1,900}')          # the only places this server ever knocks at
 SITE, DEVICES, KNOCKS = 'https://supeggs.vercel.app', 5, 20          # devices per player, and most notifications an hour while the game is closed
-KINDS = {'say': (1800, 86400), 'ask': (86400, 86400), 'duel': (60, INVITE), 'gift': (60, 86400), 'call': (20, CALL_RING)}          # seconds between two about the same friend, and how long the push service keeps trying
+KINDS = {'say': (1800, 86400), 'ask': (86400, 86400), 'duel': (60, INVITE), 'gift': (60, 86400), 'call': (20, CALL_RING), 'report': (600, 86400)}          # seconds between two about the same friend, and how long the push service keeps trying
 _signed = {}
 
 
@@ -1120,7 +1142,7 @@ def op_befriend(b, ip):
     u, = signed(b); me = u['id']; limit('ask', me, 40, 3600); n = b.get('name')
     if isinstance(n, str):
         p = db(['GET', name_key(n[:40])])[0]
-        if not p: raise Oops('friend', 'Nobody has this name. Please check it.', 404)
+        if not p or p[0] == '-': raise Oops('friend', 'Nobody has this name. Please check it.', 404)
         if p == me: raise Oops('friend', 'This is your own name. Ask a friend for theirs.')
     else: p = other(b, me)
     raw, friend, asked, sent, no, waiting, mine = db(['GET', 'u:' + p], ['SISMEMBER', 'f:' + me, p], ['SISMEMBER', 'i:' + me, p], ['SISMEMBER', 'o:' + me, p], ['EXISTS', 'z:%s:%s' % (p, me)], ['SCARD', 'i:' + p], ['SCARD', 'o:' + me])
@@ -1140,10 +1162,31 @@ def op_accept(b, ip):
     return op_friends(b, ip)
 
 
+def cut(me, p, block=False):
+    """Ends whatever there is between two players, the chat too. block: p cannot ask again and does not find me any more."""
+    asked = db(['SREM', 'i:' + me, p], ['SREM', 'o:' + p, me], ['SREM', 'f:' + me, p], ['SREM', 'f:' + p, me], ['SREM', 'o:' + me, p], ['SREM', 'i:' + p, me])[0]
+    db(*unchat(me, p), poke(p, 'F'), *([['SET', 'z:%s:%s' % (me, p), 2 if block else 1, 'EX', 365 * 86400 if block else ASK_AGAIN]] if asked or block else []))
+
+
 def op_unfriend(b, ip):
     """Ends a friendship, says no to a request, or takes one back. With block, this player cannot ask again."""
-    u, = signed(b); me = u['id']; p = other(b, me); asked = db(['SREM', 'i:' + me, p], ['SREM', 'o:' + p, me], ['SREM', 'f:' + me, p], ['SREM', 'f:' + p, me], ['SREM', 'o:' + me, p], ['SREM', 'i:' + p, me])[0]
-    block = b.get('block') is True; db(*unchat(me, p), poke(p, 'F'), *([['SET', 'z:%s:%s' % (me, p), 2 if block else 1, 'EX', 365 * 86400 if block else ASK_AGAIN]] if asked or block else [])); return op_friends(b, ip)
+    me = signed(b)[0]['id']; cut(me, other(b, me), b.get('block') is True); return op_friends(b, ip)
+
+
+def op_report(b, ip):
+    """Tells Ary and Takku about a player, who never hears of it. chat: the last messages between the two go along. They are read here, so nobody can make them up. There is one open report for each two players, and telling more adds to it. block: also ends everything between them."""
+    u, = signed(b); me, p, why = u['id'], b.get('friend'), word(b, 'why'); no = Oops('nobody', 'This player cannot be found.', 404)
+    if not is_id(p) or p == me: raise no
+    if why not in WHYS: raise Oops('bad', 'Choose what is wrong first.')
+    limit('report', me, REPORTS_DAY, 86400); k = p + me; (raw, was, *us), L = db(['MGET', 'u:' + p, 'A:rep:' + k, *['A:who:' + n for n in BOSSES.values()]], ['LRANGE', chat_key(me, p), 0, REPORT_CHAT - 1]); x, was = load(raw), load(was) or {}
+    if not x: raise no
+    said = [[m[0] == p, m[1], m[2]] for m in map(load, reversed(L or []))] if b.get('chat') is True else []; text = words(b.get('text'), 200)
+    r = {'id': k, 'pid': p, 'name': x['name'], 'by': me, 'from': u['name'], 'why': [*dict.fromkeys([*was.get('why', []), why])], 'text': [t for t in [*was.get('text', []), text] if t][-5:], 'chat': said or was.get('chat', []), 't': int(now())}
+    db(['SET', 'A:rep:' + k, dump(r), 'EX', REPORT_KEEP], ['SADD', 'A:reps', k])
+    if b.get('block') is True: cut(me, p, True)
+    for a in us:
+        if a and a not in (me, p) and not was: db(poke(a, 'T')); ring(a, me, x['name'], 'report')          # T: an open game looks at the server, and shows the red dot
+    return {}
 
 
 def friend(b, F):
@@ -1211,7 +1254,7 @@ def op_profile(b, ip):
 # ---------- gifts between friends ----------
 def op_gift(b, ip):
     """Something of mine for a friend, for a price in Gems. Both are taken from my stored save, so it can never be in two places. The game makes the gift's id: asking again after a lost answer sends nothing twice."""
-    u, F = signed(b, ('SMEMBERS', 'f:')); me, p, gid = u['id'], friend(b, F), b.get('gid'); what, it, n = b.get('what'), b.get('it'), b.get('n'); bad = Oops('bad', 'Choose something to give first.')
+    u, F = signed(b, ('SMEMBERS', 'f:')); agreed(u); me, p, gid = u['id'], friend(b, F), b.get('gid'); what, it, n = b.get('what'), b.get('it'), b.get('n'); bad = Oops('bad', 'Choose something to give first.')
     if not isinstance(gid, str) or not re.fullmatch('[%s]{8}' % ABC, gid) or not isinstance(it, str) and what != 'kaudi': raise bad
     text = b.get('note'); text = clean_text(text) if isinstance(text, str) and text.strip() else ''
     with alone(me):
@@ -1265,9 +1308,10 @@ def op_call(b, ip):
     """ring: calls a friend. look: has the friend answered? offer, answer, no: the friend's side. end: the caller stops."""
     u, F, mine = signed(b, ('SMEMBERS', 'f:'), ('GET', 'C:')); me, p, do, n = u['id'], friend(b, F), b.get('do'), b.get('n'); over = Oops('over', 'This call is over.', 404)
     if do == 'ring':
-        sdp = voice(b.get('sdp')); brake('ring', me, 15, 600); raw, on, bell, other = db(['MGET', 'u:' + p, 't:' + p, 'j:' + p, 'C:' + p])[0]; who_, other = load(raw), load(other); name = (who_ or {}).get('name', 'Your friend')
+        agreed(u); sdp = voice(b.get('sdp')); brake('ring', me, 15, 600); raw, on, bell, other = db(['MGET', 'u:' + p, 't:' + p, 'j:' + p, 'C:' + p])[0]; who_, other = load(raw), load(other); name = (who_ or {}).get('name', 'Your friend')
         if other and other['to'] == me and not other.get('sdp2') and not other.get('no') and now() - other['t'] < CALL_RING: raise Oops('both', name + ' is calling you right now.', 409)
         if not who_ or banned(who_) or not on and not (bell and push_key()): raise Oops('away', name + ' is not online right now.')
+        if not who_.get('rules'): raise Oops('away', name + ' has to open Friends once before calls work.')          # an ID from before there were rules
         n = code(8); db(['SET', 'C:' + me, dump({'to': p, 'n': n, 'sdp': sdp, 't': int(now())}), 'EX', CALL_RING + 15], ['HSET', 'v:' + p, 'c' + me, dump({'n': n, 'name': u['name'], 't': int(now())})], ['EXPIRE', 'v:' + p, CHAT_LIFE], poke(p)); rang = ring(p, me, u['name'], 'call')
         if not on and not rang: db(['DEL', 'C:' + me], ['HDEL', 'v:' + p, 'c' + me]); raise Oops('away', name + ' cannot be reached right now. Try again in a minute.')
         return {'n': n}
@@ -1403,7 +1447,7 @@ def op_say(b, ip):
     me, p, key, lite = str(b.get('id')), b.get('friend'), b.get('key'), b.get('lite') is True; f = p if is_id(p) else '-'; k = chat_key(me, f)
     u, F, L, *R, on, bell, raw = signed(b, ('SMEMBERS', 'f:'), ['LRANGE', k, 0, CHAT_MOST + 9], *([] if lite else [('HGETALL', 'v:'), ('SCARD', 'i:')]), also=[x + f for x in ('t:', 'j:', 'u:')]); F, L = F or [], L or []
     if p not in F: raise Oops('friend', 'You are not friends any more.')
-    tell = lambda L, n, ticks: {'chat': talk(me, p, bool(on), L[:CHAT_MOST], n, ticks)} if lite else pulse(me, *R, F, p, False, {'x': L[:CHAT_MOST], 'c': n, 'ticks': ticks})
+    agreed(u); tell = lambda L, n, ticks: {'chat': talk(me, p, bool(on), L[:CHAT_MOST], n, ticks)} if lite else pulse(me, *R, F, p, False, {'x': L[:CHAT_MOST], 'c': n, 'ticks': ticks})
     text = clean_text(b.get('text')); key = key if is_key(key) else code(8); last = [load(m) for m in L[:10]]
     if any(m[0] == me and m[3] == key for m in last): return tell(L, 0, False)
     m, fresh = dump([me, int(now()), text, key]), not last or now() - last[0][1] > 3600; n, *_ = db(['HINCRBY', 'v:' + p, 'm' + me, 1], ['LPUSH', k, m], poke(p), *([['EXPIRE', 'v:' + p, CHAT_LIFE]] if fresh or not on else []),          # who is playing reads it soon, and then it is gone from there
@@ -1655,10 +1699,19 @@ def sure(b):
     if b.get('sure') is not True: raise Oops('sure', 'Please confirm this first.')
 
 
+def reports():
+    """The open reports, the newest first. A report goes away by itself after REPORT_KEEP, and then it is taken off the list here."""
+    ids = db(['SMEMBERS', 'A:reps'])[0] or []
+    if not ids: return []
+    L = [load(r) for r in db(['MGET', *['A:rep:' + i for i in ids]])[0]]; gone = [i for i, r in zip(ids, L) if not r]
+    if gone: db(['SREM', 'A:reps', *gone])
+    return sorted((r for r in L if r), key=lambda r: -r['t'])
+
+
 def adm_home(b, me):
     if b.get('hello') is True: note(me, 'opened the panel')
-    t0 = time.time(); L = everybody(); days = [today(d) for d in range(7)]; r = db(*[c for d in days for c in (['PFCOUNT', 'A:p:' + d], ['GET', 'A:d:' + d])], ['HGETALL', 'A:use'], ['GET', 'A:post']); use = {d: int(n) for d, n in pairs(r[-2]).items()}; ms = int((time.time() - t0) * 1000); new = [today(at=p['at']) for p in L]
-    return {'players': len(L), 'online': sum(p['on'] for p in L), 'days': [{'day': d, 'new': new.count(d), 'played': int(r[i * 2] or 0), 'duels': int(r[i * 2 + 1] or 0), 'used': use.get(d, 0)} for i, d in enumerate(days)],
+    t0 = time.time(); L = everybody(); days = [today(d) for d in range(7)]; r = db(*[c for d in days for c in (['PFCOUNT', 'A:p:' + d], ['GET', 'A:d:' + d])], ['HGETALL', 'A:use'], ['GET', 'A:post']); use = {d: int(n) for d, n in pairs(r[-2]).items()}; ms = int((time.time() - t0) * 1000); new = [today(at=p['at']) for p in L]; R, names = reports(), {p['id']: p['name'] for p in L}
+    return {'reports': len(R), 'told': [{'id': r['id'], 'name': names.get(r['pid'], r['name']), 'from': names.get(r['by'], r['from']), 'why': r['why'], 't': r['t'], 'gone': r['pid'] not in names} for r in R[:50]], 'players': len(L), 'online': sum(p['on'] for p in L), 'days': [{'day': d, 'new': new.count(d), 'played': int(r[i * 2] or 0), 'duels': int(r[i * 2 + 1] or 0), 'used': use.get(d, 0)} for i, d in enumerate(days)],
         'newest': sorted(L, key=lambda p: -p['at'])[:8], 'gifts': open_gifts(r[-1]), 'ms': ms, 'bell': bool(push_key()), 'used': sum(n for d, n in use.items() if d[:7] == days[0][:7]), 'most': MONTH_MOST}
 
 
@@ -1671,7 +1724,7 @@ def adm_players(b, me):
 def adm_player(b, me):
     p, u = target(b); safe = is_boss(p, u); raw, w, box, a, on, has, F, bell = db(['GET', 's:' + p], ['GET', 'w:' + p], ['HGETALL', 'g:' + p], ['GET', 'a:' + p], ['EXISTS', 't:' + p], ['EXISTS', 'b:' + p], ['SCARD', 'f:' + p], ['EXISTS', 'j:' + p]); s = load(raw) or {}; part = lambda k: s[k] if isinstance(s.get(k), dict) else {}          # a save from before version 37 comes from the player's phone, so nothing in it is trusted
     t, lv = load(a) or (0, 1); f, x = part('found'), part('x')
-    return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': safe, 'ban': banned(u), 'seen': t, 'lv': lv, 'on': (bool(on) or now() - t < 300) and not banned(u), 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'hearts': num(part('w').get('hearts', part('w').get('gems'))), 'xp': num(x.get('xp')),
+    return {'id': p, 'name': u['name'], 'at': u.get('at', 0), 'boss': safe, 'lost': bool(u.get('lost')), 'ban': banned(u), 'seen': t, 'lv': lv, 'on': (bool(on) or now() - t < 300) and not banned(u), 'pass': bool(has), 'bell': bool(bell), 'friends': F, 'wins': int(w or 0), 'kaudi': num(part('w').get('kaudi')), 'gems': num(part('w').get('gems')), 'hearts': num(part('w').get('hearts', part('w').get('gems'))), 'xp': num(x.get('xp')),
         'found': {i: num(f.get(i)) for i in CARDS if num(f.get(i))}, 'eggs': {r: num(part('inv').get(r)) for r in STARS if num(part('inv').get(r))}, 'gifts': [g for g in map(load, pairs(box).values()) if g['until'] > now() and 'from' not in g]}          # gifts between friends are their own business
 
 
@@ -1703,6 +1756,40 @@ def adm_takeback(b, me):
     p, u = target(b); gone = db(['HDEL', 'g:' + p, gid])[0]
     if gone: note(me, 'took back a gift', u['name'])
     return {'gone': bool(gone)}
+
+
+def the_report(b):
+    k = word(b, 'rid'); r = load(db(['GET', 'A:rep:' + k])[0]) if re.fullmatch('[%s]{12}' % ABC, k) else None
+    if not r: raise Oops('nobody', 'This report is closed already.', 404)
+    return r
+
+
+def adm_report(b, me):
+    """One report with everything in it, and how the player it is about stands now."""
+    r = the_report(b)
+    try: p = adm_player({'pid': r['pid']}, me)
+    except Oops: p = None          # deleted in the meantime
+    return {'report': r, 'player': p}
+
+
+def adm_done(b, me):
+    """Closes a report. It is deleted, only a line in the history stays."""
+    r = the_report(b); db(['DEL', 'A:rep:' + r['id']], ['SREM', 'A:reps', r['id']]); note(me, 'closed a report', r['name']); return {}
+
+
+def adm_rename(b, me):
+    """Takes a bad name away, never from the two admins. The player gets a plain one at once, and the next one they choose is free. Nobody can have the old one again, but it still works for logging in, so nobody is locked out."""
+    p, u = target(b)
+    if is_boss(p, u): raise Oops('safe', 'Ary and Takku keep their names.', 403)
+    sure(b)
+    with alone(p, 4):
+        u = load(db(['GET', 'u:' + p])[0]); was = u['name'] if u else ''
+        if not u: raise Oops('nobody', 'This player is not there any more.', 404)
+        if u.get('lost'): raise Oops('plain', 'This name was taken away already. The player has not chosen a new one yet.')
+        name = next((n for n in ('Player %d' % (1000 + secrets.randbelow(9000)) for _ in range(9)) if db(['SET', name_key(n), p, 'NX'])[0]), None)
+        if not name: raise busy()
+        mine = db(['GET', name_key(was)])[0] == p; u.update(name=name, lost=name_key(was) if mine else '-'); db(unlisted(was, p), listed(name, p), ['SET', 'u:' + p, dump(u)], *([['SET', name_key(was), '-' + p]] if mine else []), poke(p, 'T'))
+    note(me, 'took a name away, now ' + name, was); return {'name': name}
 
 
 def adm_remove(b, me):
