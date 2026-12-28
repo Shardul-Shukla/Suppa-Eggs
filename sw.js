@@ -1,15 +1,16 @@
-/* Offline support: always try the network first so updates arrive at once, fall back to the saved copy when offline. */
-const CACHE = 'supeggs-v40', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
+/* Offline support: always try the network first so updates arrive at once, fall back to the saved copy when offline, or when the website has trouble. */
+const CACHE = 'supeggs-v41', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
 const FILES = ['./', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css', 'js/config.js', 'js/characters.js', 'js/outfits.js', 'js/rules.js', 'js/cafe.js', 'js/duel.js', 'js/wheel.js', 'js/voice.js', 'js/friends.js', 'js/bell.js', 'js/online.js', 'js/minigames.js', 'js/game.js', 'vendor/three.min.js',
   'fonts/lilita-one.woff2', 'fonts/nunito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
+const saved = q => caches.match(q, { ignoreSearch: true });
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k !== CACHE && k !== BELL).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin || /^\/(admin|delete)\b/.test(new URL(e.request.url).pathname)) return;          // the admin panel and the page for deleting an ID only work online, so they are never kept on the phone
   e.respondWith(fetch(e.request, { cache: 'no-cache' }).then(r => {
     if (r.ok) { const copy = r.clone(); e.waitUntil(caches.open(CACHE).then(c => c.put(e.request.url.split('?')[0], copy))); }
-    return r;
-  }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
+    return r.status < 400 || r.headers.get('x-vercel-mitigated') === 'challenge' ? r : saved(e.request).then(c => c || r);          // an error instead of the game: the one on this phone goes on. challenge: the check of our host, that page has to be seen
+  }).catch(() => saved(e.request).then(r => r || (e.request.mode === 'navigate' ? caches.match('index.html') : Response.error()))));
 });
 /* Notifications. The push is empty, our own server says what it is about. */
 const SAYS = { say: 'sent you a message', ask: 'wants to be your friend', duel: 'wants to duel you! The invitation stands for 5 minutes.', gift: 'sent you a gift!', call: 'is calling you!', report: 'was reported. Tap to look at it.' };          // report: only Ary and Takku get this one
