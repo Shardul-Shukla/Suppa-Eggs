@@ -3,8 +3,18 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<title>SupEggs</title>
-<meta name="description" content="Peel the foil, smash the chocolate egg, meet who is inside.">
+<title>SupEggs: peel, smash and collect chocolate eggs</title>
+<meta name="description" content="A free egg game for your phone. Peel the foil, smash the chocolate, meet 32 characters, run a cosy café and duel your friends.">
+<link rel="canonical" href="https://supeggs.vercel.app/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="SupEggs">
+<meta property="og:title" content="SupEggs: who is inside your egg?">
+<meta property="og:description" content="Peel the foil, smash the chocolate, meet who is inside. Free, right in your browser.">
+<meta property="og:url" content="https://supeggs.vercel.app/">
+<meta property="og:image" content="https://supeggs.vercel.app/icons/share.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <meta name="theme-color" content="#4A261A">
 <meta name="format-detection" content="telephone=no">
 <meta name="mobile-web-app-capable" content="yes">
@@ -25,9 +35,10 @@
     </a>
     <div class="top-r">
       <button class="lvl" id="meBtn" type="button"><span>1</span></button>
-      <span class="purse" id="purseK"></span>
-      <span class="purse" id="purseG"></span>
-      <button class="btn quiet" id="skipBtn2" type="button" hidden>Skip intro</button>
+      <span class="purse" id="purseK" title="Kaudi"></span>
+      <span class="purse" id="purseG" title="Gems"></span>
+      <span class="purse" id="purseC" title="Crumbs"></span>
+      <button class="btn quiet" id="skipBtn2" type="button" hidden>Skip tutorial</button>
       <button class="btn quiet" id="installBtn" type="button" aria-label="Install" title="Install" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v10M7.500 10l4.500 4.500 4.500-4.500M5 19.500h14"/></svg><span>Install</span></button>
       <button class="btn quiet icon-btn" id="soundBtn" type="button" aria-pressed="true" aria-label="Sound" title="Sound on"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9.500v5h3.500L12 18.500v-13L7.500 9.500Z" fill="currentColor"/><g id="sndOn"><path d="M15.500 9.500a4 4 0 0 1 0 5M18 7a7.500 7.500 0 0 1 0 10"/></g><g id="sndOff" hidden><path d="M16 9.500l5 5M21 9.500l-5 5"/></g></svg></button>
     </div>
@@ -74,6 +85,12 @@
         <button type="button" data-tab="album"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="11" height="15" rx="2.500"/><path d="M10 5l.5-1.500 10 2.500-3.500 13.500-3-.700"/></svg>Album</button>
       </nav>
 
+      <section class="panel" id="tutPanel" aria-labelledby="tutH" hidden>
+        <h3 id="tutH">You left the tutorial</h3>
+        <p class="sub">It is still there, and goes on right where you stopped.</p>
+        <button class="btn primary" id="tutBtn" type="button">Go on with the tutorial</button>
+      </section>
+
       <div class="view" data-view="cafe" hidden>
         <section class="panel" aria-labelledby="tillH">
           <div class="panel-head"><h3 id="tillH">The till</h3><span class="pill" id="tillPill"></span></div>
@@ -107,17 +124,9 @@
             <div><dt>Opened today</dt><dd><span class="pips days" id="clkDays" aria-hidden="true"></span><span id="clkDaysTxt"></span></dd></div>
           </dl>
         </section>
-        <section class="panel" aria-labelledby="todayH">
-          <h3 id="todayH">Today</h3>
-          <ol class="gifts" id="gifts" tabindex="0" aria-label="Daily gifts"></ol>
-          <button class="btn primary" id="giftBtn" type="button"></button>
-          <ul class="missions" id="missions" aria-label="Daily missions"></ul>
-          <p class="sub" id="missionSub"></p>
-          <p class="sub week" id="weekSub"></p>
-        </section>
         <section class="panel" aria-labelledby="trayH">
           <h3 id="trayH">Your bag</h3>
-          <p class="sub" id="bagSub">Eggs from gifts, chests and the shop wait here.</p>
+          <p class="sub" id="bagSub">Eggs from rewards, gifts, chests and the shop wait here.</p>
           <div class="tray" id="tray" role="group" aria-label="Eggs you own"></div>
           <p class="sub" id="prevSub"></p>
           <div class="tray" id="trayPrev" role="group" aria-label="Preview eggs"></div>
@@ -134,10 +143,12 @@
           <p class="sub">Eggs you do not own can be opened for a look and are never saved. The tools below do change your saved game. They only work while no egg is being opened.</p>
           <div class="tools">
             <button class="btn quiet" id="refillBtn" type="button" disabled>Fill the nest</button>
-            <button class="btn quiet" id="moneyBtn" type="button" disabled>Add 10,000 Kaudi and 100 Gems</button>
+            <button class="btn quiet" id="moneyBtn" type="button" disabled>Add 10,000 Kaudi, 100 Gems, 90 Hearts and 100 crumbs</button>
             <button class="btn quiet" id="skipBtn" type="button" disabled>Skip to 10 seconds left</button>
             <button class="btn quiet" id="day14Btn" type="button" disabled>Set today to 14 eggs</button>
             <button class="btn quiet" id="newDayBtn" type="button" disabled>Start a new day</button>
+            <button class="btn quiet" id="spinBtn" type="button" disabled>Free spin now</button>
+            <button class="btn quiet" id="goldBtn" type="button" disabled>Free spin with the golden chest</button>
             <button class="btn quiet" id="resetBtn" type="button" disabled>Reset everything</button>
           </div>
           <p class="sub" id="toolMsg" role="status" aria-live="polite"></p>
@@ -182,6 +193,11 @@
   </main>
 </div>
 <dialog class="dlg" id="dlg"><div class="dlg-in" id="dlgBody"></div></dialog>
+<!-- the two buttons that stay in their corner: the daily wheel, and the clipboard with the daily reward, the daily tasks and the wheel again. The red number says what is waiting -->
+<div class="fabs">
+  <button class="fab" id="wheelFab" type="button" aria-label="Daily wheel" hidden><i></i><em class="badge" hidden>1</em></button>
+  <button class="fab" id="dayFab" type="button" aria-label="Today" hidden><svg viewBox="0 0 48 48" aria-hidden="true" focusable="false"><rect x="8.500" y="7" width="31" height="37" rx="5" fill="#C98A3A" stroke="#3A1C12" stroke-width="3"/><path d="M14 13h20v26H14Z" fill="#fff"/><path d="M17 20l2.300 2.300 4-4.600M17 28.500l2.300 2.300 4-4.600" fill="none" stroke="#3E9A2B" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M27 20.500h4M27 29h4M18 35.500h13" fill="none" stroke="#3A1C12" stroke-width="2.400" stroke-linecap="round"/><rect x="16" y="3" width="16" height="9" rx="3.500" fill="#FF5A4E" stroke="#3A1C12" stroke-width="3"/></svg><em class="badge" hidden></em></button>
+</div>
 <button class="pals" id="pals" type="button" aria-label="Friends"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8.500" r="3.500"/><path d="M2.500 19.500c.4-4 3-6 6.500-6s6.100 2 6.500 6M15.500 5.300a3.500 3.500 0 0 1 0 6.400M18 14.200c2.100.8 3.300 2.600 3.500 5.300"/></svg><i class="pals-on" id="palsOn" hidden></i><em class="badge" id="palsNew" hidden></em></button>
 <!-- the mouth of the game Bite the Beat, drawn with Meshy (meshy.ai), CC BY 4.0 -->
 <svg viewBox="0 0 470 300" aria-hidden="true" focusable="false" hidden>
@@ -197,6 +213,7 @@
 <script src="js/cafe.js"></script>
 <script src="js/minigames.js"></script>
 <script src="js/duel.js"></script>
+<script src="js/wheel.js"></script>
 <script src="js/bell.js"></script>
 <script src="js/voice.js"></script>
 <script src="js/friends.js"></script>

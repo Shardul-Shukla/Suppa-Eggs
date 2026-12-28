@@ -35,6 +35,7 @@ SUP.makeBell = (g, n) => {
     try { const sub = await (await ready()).pushManager.getSubscription(), old = sub && sub.options && sub.options.applicationServerKey; if (!sub || sub.endpoint !== g.lsGet(END) || old && String(new Uint8Array(old)) !== String(bytes(pub))) await connect(); } catch (_) {}
   }
   const ask = () => state() === 'off' && !(Date.now() - g.lsGet(NO) < AGAIN), later = () => g.lsSet(NO, String(Date.now()));          // "Not now" is respected for two weeks
-  return { look, state, on, off, drop, start, ask, later };
+  const quick = () => !apple && state() === 'on';        // this phone hears at once when a friend wants something, also while the game is open. An iPhone does not
+  return { look, state, on, off, drop, start, ask, later, quick };
 };
 })();
