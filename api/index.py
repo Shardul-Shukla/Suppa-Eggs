@@ -133,7 +133,7 @@ def played(p, was=None):
 
 # ---------- the brake ----------
 # It counts in the memory of this program, so saying no costs the database nothing. Vercel may run a few copies at once, each with a count of its own. That is good enough against floods. What has to be exact is counted in the database too, see limit().
-ALL, MISS = (1500, 60), (60, 600)                 # most from one address: requests, and requests with a wrong code. Each with its seconds. Many phones share one address at a school or a mobile network, so this is far more than one player needs
+ALL, MISS, FEW = (1500, 60), (60, 600), 10        # most from one address: requests, and requests with a wrong code. Each with its seconds. Many phones share one address at a school or a mobile network, so this is far more than one player needs. FEW: the most wrong codes there once strangers have used up their share
 COST, OWN, HOUSE = ((8000, 3600), (20000, 86400)), ((4000, 3600), (15000, 86400)), ((40000, 3600), (60000, 86400))          # most commands for the database in an hour and in a day: for strangers at one address, for one player, and for all players at one address together
 ONE = (150, 60)                                   # most requests from one device
 RATE = {'login': (40, 600), 'play': (30, 60), 'save': (30, 60), 'got': (30, 60), 'tune': (30, 3600), 'friends': (60, 60), 'nick': (60, 3600), 'search': (90, 60), 'profile': (120, 600), 'report': (20, 600), 'gift': (20, 60), 'beat': (60, 60), 'say': (30, 60),
@@ -162,10 +162,10 @@ def brake(what, who, most, secs):
     if add_up(what, who, secs) > most: raise slow()
 
 
-def limit(what, who, most, secs):
-    """At most this many tries in this many seconds, for all copies of this program together. Whoever is over it is remembered here, so going on asking costs nothing."""
+def limit(what, who, most, secs, count=True):
+    """At most this many tries in this many seconds, for all copies of this program together. Whoever is over it is remembered here, so going on asking costs nothing. count: False counts nothing and only refuses whoever is remembered."""
     k = 'r:%s:%s:%d' % (what, hashlib.sha256(who.encode()).hexdigest()[:16], now() // secs)
-    if so_many('full', k) or db(['INCR', k], ['EXPIRE', k, secs])[0] > most: add_up('full', k, secs); raise slow()
+    if so_many('full', k) or count and db(['INCR', k], ['EXPIRE', k, secs])[0] > most: add_up('full', k, secs); raise slow()
 
 
 def device(b, by=''): return digest('%s %s' % (b.get('id'), by or b.get('secret') or b.get('ear') or b.get('k')))[:24]          # the phone that asks. by: the pass it has shown instead of its code
@@ -291,10 +291,10 @@ def forget(b):
 
 
 def known(b):
-    """Was this very device let in here a moment ago? Then everything may be asked in one go. Its code is looked at every time all the same. A stranger may only try so often from one address."""
+    """Was this very device let in here a moment ago? Then everything may be asked in one go. Its code is looked at every time all the same. A stranger may only try so often from one address, and hardly ever when the share of the strangers there is used up. Not never, because it can be a player this copy of the program has not seen yet."""
     if not is_id(b.get('id')): raise Oops('auth', NO, 401)
     if so_many('in', device(b)): return True
-    if so_many('miss', _call.ip) >= MISS[0]: raise slow()
+    if so_many('miss', _call.ip) >= (FEW if empty() else MISS[0]): raise slow()
     return False
 
 
@@ -827,7 +827,10 @@ def op_name(b, ip):
 def op_create(b, ip):
     """A new player with a new game. What the phone played before that does not count, nobody could check it. The game thinks up the secret code itself and sends it. When the answer got lost and it asks again, it gets the same player instead of a taken name. rules: the player is old enough and has said yes to our rules, see op_agree."""
     key = b.get('key'); key = key if isinstance(key, str) and re.fullmatch('[%s]{16}' % ABC, key) else None
-    name = new_name(b.get('name')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; old_names(); may_have(name); limit('new', ip, *NEW[0]); limit('newday', ip, *NEW[1]); v = scramble(v) if has else None
+    name = new_name(b.get('name')); has = 'password' in b; v = clean_pass(b['password'], name) if has else None; old_names(); may_have(name); most = ('new', ip, *NEW[0]), ('newday', ip, *NEW[1])
+    if has:
+        with in_line(*most): v = scramble(v)
+    else: [limit(*x) for x in most]
     for _ in range(6):
         pid, secret = code(6), key or code(16)
         if not db(['SET', name_key(name), pid, 'NX'])[0]:
@@ -953,7 +956,8 @@ def op_delete(b, ip):
     u, pw = signed(b, ('GET', 'b:')); p = u.pop('id')
     if is_boss(p, u): raise Oops('safe', 'Ary and Takku cannot be deleted.', 403)
     if pw and 'password' not in b: raise Oops('needpass', 'Please open the game again, then delete your ID with your password.', 409)          # a game from before version 39 does not ask for it
-    if pw: check_pass(p, pw, b['password'])
+    if pw:
+        with in_line(): check_pass(p, pw, b['password'])
     with alone(p, 4): wipe(p, u)
     return {}
 
@@ -994,12 +998,20 @@ def clean_pass(v, name):
 _mill = threading.BoundedSemaphore(2)             # so many passwords are scrambled at once
 
 
-def scramble(v, salt=None):
-    """Slow on purpose, so a stolen database does not give the passwords away. Each one takes 16 MB and all the computer has for a quarter of a second, so when a crowd comes in it waits in line here."""
-    salt = salt or secrets.token_bytes(16)
+@contextlib.contextmanager
+def in_line(*most):
+    """A password takes 16 MB and all the computer has for a quarter of a second, so when a crowd comes in it waits in line here. most: the limits, each the way limit() wants it. A try is counted once it is its turn, so whoever hears busy has not used one up. Whoever is known to be over a limit does not even get in line."""
+    for x in most: limit(*x, count=False)
     if not _mill.acquire(timeout=8): raise busy()
-    try: return salt.hex() + '$' + hashlib.scrypt(v.encode('utf-8', 'replace'), salt=salt, n=2 ** 14, r=8, p=5, dklen=32).hex()
+    try:
+        for x in most: limit(*x)
+        yield
     finally: _mill.release()
+
+
+def scramble(v, salt=None):
+    """Slow on purpose, so a stolen database does not give the passwords away. Only ever inside in_line()."""
+    salt = salt or secrets.token_bytes(16); return salt.hex() + '$' + hashlib.scrypt(v.encode('utf-8', 'replace'), salt=salt, n=2 ** 14, r=8, p=5, dklen=32).hex()
 
 
 def right(pw, v):
@@ -1015,15 +1027,16 @@ def check_pass(p, pw, v):
 
 def op_enter(b, ip):
     """Log in with name and password. The game gets a code of its own to stay logged in with, the password itself is never kept."""
-    name, v = b.get('name'), b.get('password'); limit('enter', ip, 60, 600)
+    name, v = b.get('name'), b.get('password')
     if not isinstance(name, str) or not isinstance(v, str) or not 0 < len(name) <= 40 or not 0 < len(v) <= 200: raise Oops('wrong', 'Type your ID name and your password.', 401)
-    old_names(); key = name_key(name); limit('pass', key + ' ' + ip, 10, 900); limit('passes', key, 100, 900); no = Oops('wrong', 'This name and password do not belong together.', 401)          # few tries from one place, more from all places together, so nobody can easily keep somebody else out by typing wrong passwords
-    p = (db(['GET', key])[0] or '').lstrip('-')          # -: this name was taken away from the player, see adm_rename
-    if not p: raise no
-    raw, save, *more = db(['MGET', 'u:' + p, 's:' + p, *[k + p for k in HELLO], 'A:post'])[0]; u, pw = load(raw), more[0]
-    if not u: raise no
-    if not pw: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
-    if not right(pw, v): raise no
+    old_names(); key = name_key(name); no = Oops('wrong', 'This name and password do not belong together.', 401)
+    with in_line(('enter', ip, 60, 600), ('pass', key + ' ' + ip, 10, 900), ('passes', key, 100, 900)):          # few tries from one place, more from all places together, so nobody can easily keep somebody else out by typing wrong passwords
+        p = (db(['GET', key])[0] or '').lstrip('-')          # -: this name was taken away from the player, see adm_rename
+        if not p: raise no
+        raw, save, *more = db(['MGET', 'u:' + p, 's:' + p, *[k + p for k in HELLO], 'A:post'])[0]; u, pw = load(raw), more[0]
+        if not u: raise no
+        if not pw: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
+        if not right(pw, v): raise no
     no_ban(u); secret = code(16)
     with alone(p, 8):          # the game on another phone may be saving right now
         raw, pw2 = db(['MGET', 'u:' + p, 'b:' + p])[0]; u = load(raw)
@@ -1034,9 +1047,10 @@ def op_enter(b, ip):
 
 def op_password(b, ip):
     """A new password. This device stays logged in, all the others have to log in again. Whoever has forgotten the old one can choose a new one here. Only Ary and Takku have to know the old one, or the admin code."""
-    u, D, pw = signed(b, ('HGETALL', 'p:'), ('GET', 'b:')); p = u['id']; away = [f for f in pairs(D) if f != digest(b['secret'])[:12]]; limit('newpass', p, 10, 3600); v = clean_pass(b.get('password'), u['name'])
-    if pw and is_boss(p, u) and not is_code(b.get('old')): check_pass(p, pw, b.get('old'))
-    v = scramble(v)
+    u, D, pw = signed(b, ('HGETALL', 'p:'), ('GET', 'b:')); p = u['id']; away = [f for f in pairs(D) if f != digest(b['secret'])[:12]]; v = clean_pass(b.get('password'), u['name'])
+    with in_line(('newpass', p, 10, 3600)):
+        if pw and is_boss(p, u) and not is_code(b.get('old')): check_pass(p, pw, b.get('old'))
+        v = scramble(v)
     with alone(p, 4):
         u = load(db(['GET', 'u:' + p])[0])
         if not u: raise Oops('auth', NO, 401)
@@ -1554,8 +1568,11 @@ def start_duel(a, z):
     """a and z: {id, name, lv, team}. Returns the new duel's name, or None when z was taken by somebody else a moment ago."""
     d = code(12); order = list(STATS); random.SystemRandom().shuffle(order)
     if not db(['SET', 'd:' + d, dump({'p': [a, z], 'order': order, 'coin': [secrets.randbelow(2) for _ in STATS], 't': now()}), 'EX', DUEL_LIFE], ['SET', 'm:' + a['id'], d, 'NX', 'EX', 60])[1]: db(['DEL', 'd:' + d]); return None          # first the duel, then the call, so nobody is called to a duel that is not there yet
-    if not db(['SET', 'm:' + z['id'], d, 'NX', 'EX', 60])[0]: db(['DEL', 'd:' + d, 'm:' + a['id']]); return None
+    if not db(['SET', 'm:' + z['id'], d, 'NX', 'EX', 60])[0]: take_back(d, a); return None
     return d
+
+
+def take_back(d, *who): db(['DEL', 'd:' + d, *['m:' + p['id'] for p in who]], ['HSET', 'p:' + d, 'off', 1], ['EXPIRE', 'p:' + d, DUEL_LIFE])          # off: somebody may have seen the duel already, and then it is remembered in _duels. op_duel reads p: every time
 
 
 def ticket(b, u, save):
@@ -1573,21 +1590,22 @@ def op_find(b, ip):
     for i in range(5):
         if i: d = called(db(['GET', 'm:' + p])[0])          # somebody took me while I was choosing
         if d: return {'duel': d}
-        L = [load(x) for x in pairs(db(['HSET', WAITING, p, dump(me)], ['HGETALL', WAITING])[1]).values()]; old = [x['id'] for x in L if now() - x['t'] >= FRESH]; L = [x for x in L if x['id'] not in (p, *old)]
-        if old: db(['HDEL', WAITING, *old])          # they closed the game without saying so
+        L = [load(x) for x in pairs(db(['HSET', WAITING, p, dump(me)], ['HGETALL', WAITING])[1]).values()]; old = [x['id'] for x in L if now() - x['t'] >= 3 * FRESH]; L = [x for x in L if x['id'] != p and now() - x['t'] < FRESH]
+        if old: db(['HDEL', WAITING, *old])          # they closed the game without saying so. Long ago, so it is nobody who sits down again right now
         if not L: return {'duel': None}          # I sit there now, and whoever comes next finds me
-        z = random.choice(L)
-        if db(['HDEL', WAITING, p, z['id']])[0] == 2: d = start_duel(me, z)
+        z = random.choice(L); raw, n = db(['HGET', WAITING, z['id']], ['HDEL', WAITING, p, z['id']])
+        if n == 2: d = start_duel(me, load(raw) or z)          # raw: they may have come back with other cards since I looked
         if d: return {'duel': d}
     db(['HSET', WAITING, p, dump(me)]); return {'duel': None}
 
 
 def op_leave(b, ip):
     """Stop waiting. duel: somebody has called this player in the meantime. The game gives it up, so the other one does not sit there alone."""
-    u, = signed(b); p = u['id']; _, d = db(['HDEL', WAITING, p], ['GET', 'm:' + p]); c = b.get('room')
+    u, = signed(b); p = u['id']; n, d = db(['HDEL', WAITING, p], ['GET', 'm:' + p]); c = b.get('room')
     if isinstance(c, str) and re.fullmatch('[%s]{4}' % ABC, c):
         r = load(db(['GET', 'c:' + c])[0])
         if r and r['id'] == p: db(['DEL', 'c:' + c], *([['HDEL', 'v:' + r['to'], 'd' + p], poke(r['to'])] if r.get('to') else []))
+    elif not n and not d: time.sleep(0.4); d, = db(['GET', 'm:' + p])          # not in the room any more: when somebody takes them out in this very moment, the call comes right after it
     return {'duel': called(d)}
 
 
@@ -1655,19 +1673,20 @@ def duel_pass(d, pid): return seal('duel:%s:%s' % (d, pid))          # shows tha
 
 
 def op_duel(b, ip):
-    """Look at the duel, and with round and card also play. Each side only ever sees a choice once both are in. pass: from the answer before. With it a look is one command, and a duel is looked at all the time."""
+    """Look at the duel, and with round and card also play. Each side only ever sees a choice once both are in. pass: from the answer before. With it a look is one command, and a duel is looked at all the time. It is good for looking only. Whoever plays a card or gives up has to be logged in and not banned, like everywhere else."""
     d, pid, mark = b.get('duel'), b.get('id'), b.get('pass')
     if not isinstance(d, str) or not re.fullmatch('[%s]{12}' % ABC, d): raise Oops('gone', 'This duel is over.', 404)
     m, ask = _duels.get(d), ['HGETALL', 'p:' + d]
-    if m and now() - m['t'] < DUEL_LIFE and is_id(pid) and isinstance(mark, str) and hmac.compare_digest(mark.encode('utf-8', 'replace'), duel_pass(d, pid).encode()): came_in(b, mark); flat = db(ask)[0]
+    if m and 'card' not in b and not b.get('quit') and now() - m['t'] < DUEL_LIFE and is_id(pid) and isinstance(mark, str) and hmac.compare_digest(mark.encode('utf-8', 'replace'), duel_pass(d, pid).encode()): came_in(b, mark); flat = db(ask)[0]
     else:
         u, flat, raw = signed(b, ask, also=['d:' + d]); pid, m = u['id'], load(raw)          # the save is not needed here
         if not m: raise Oops('gone', 'This duel is over.', 404)
         with _gate:
-            if now() - m['t'] > 10: _duels[d] = m          # start_duel() may still take a very new one back
+            _duels[d] = m
             while len(_duels) > DUELS: del _duels[next(iter(_duels))]
     picks, me = chosen(flat), next((s for s in (0, 1) if m['p'][s]['id'] == pid), None)
     if me is None: raise Oops('gone', 'This is not your duel.', 403)
+    if picks.get('off'): raise Oops('gone', 'This duel is over.', 404)          # see take_back()
     t = now(); st = play_out(m, picks, t); put = []
     if not st['over']:
         put = [(k, {'c': c, 'h': False, 't': t, 'auto': 1}) for k, c in st['late']]
@@ -1704,7 +1723,7 @@ def op_again(b, ip):
     if not new and all(w not in (None, '0') for w in (mine, theirs)) and db(['SET', k, '-', 'NX', 'EX', 10])[0]:
         db(['DEL', 'm:' + u['id']]); new = start_duel(load(mine), load(theirs))
         if not new: theirs = '0'; db(['DEL', k], ['SET', their, 0, 'EX', DUEL_LIFE])          # already in a duel with somebody else
-        elif db(['SET', k, new, 'EX', DUEL_LIFE], ['GET', their])[1] == '0': db(['DEL', k, 'd:' + new, *['m:' + p['id'] for p in m['p']]]); new, theirs = None, '0'          # went away in this very moment
+        elif db(['SET', k, new, 'EX', DUEL_LIFE], ['GET', their])[1] == '0': db(['DEL', k]); take_back(new, *m['p']); new, theirs = None, '0'          # went away in this very moment
     return {'duel': new if new != '-' else None, 'want': theirs not in (None, '0'), 'gone': theirs == '0', 'pal': bool(marks[2 + foe])}
 
 
