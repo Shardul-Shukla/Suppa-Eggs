@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="description" content="Delete your SupEggs ID and everything that belongs to it, also when you do not have the game any more.">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#4A261A">
+<title>Delete your SupEggs ID</title>
+<link rel="icon" href="/icons/icon-192.png">
+<style>
+@font-face { font-family: Lilita; src: url(/fonts/lilita-one.woff2) format('woff2'); font-display: swap; }
+@font-face { font-family: NunitoS; src: url(/fonts/nunito.woff2) format('woff2'); font-weight: 200 1000; font-display: swap; }
+* { box-sizing: border-box; } [hidden] { display: none !important; }
+body { margin: 0; padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); background: #4A261A; color: #3A1C12; font: 600 1.05rem/1.55 NunitoS, system-ui, sans-serif; }
+main { max-width: 40rem; margin: 24px auto; padding: 24px; background: #FFF6E6; border: 3px solid #3A1C12; border-radius: 22px; overflow-wrap: anywhere; }
+@media (max-width: 44rem) { main { margin: 12px; padding: 18px; } }
+h1, h2 { font-family: Lilita, sans-serif; font-weight: 400; line-height: 1.15; } h1 { margin: 0 0 4px; font-size: 1.9rem; } h2 { margin: 24px 0 4px; font-size: 1.3rem; }
+p, ul { margin: 6px 0; } ul { padding-left: 1.2em; } a { color: #8A2B12; }
+form { display: grid; gap: 14px; margin: 18px 0; } form p { margin: 0; }
+label { font-weight: 800; } .pw { display: flex; gap: 8px; align-items: center; }
+input[type=text], input[type=password] { display: block; width: 100%; min-width: 0; min-height: 48px; margin-top: 4px; padding: 8px 14px; border: 3px solid #3A1C12; border-radius: 14px; background: #fff; color: inherit; font: inherit; }
+.tick { display: flex; gap: 10px; align-items: center; min-height: 32px; line-height: 1.3; } .tick input { flex: none; width: 24px; height: 24px; margin: 0; accent-color: #B3261C; }
+button { min-height: 48px; padding: 8px 22px; border: 3px solid #3A1C12; border-radius: 16px; background: #fff; color: inherit; font: inherit; font-weight: 800; cursor: pointer; } .pw button { flex: none; margin-top: 4px; padding: 8px 14px; }
+#go { justify-self: start; background: #B3261C; color: #fff; } #go:disabled { opacity: .6; cursor: default; }
+:focus-visible { outline: 3px solid #8A2B12; outline-offset: 3px; } #gone:focus { outline: 0; }
+.say { min-height: 1.5em; font-weight: 800; color: #B3261C; } .say.calm { color: #7A4E3A; }
+</style>
+</head>
+<body>
+<main>
+<h1>Delete your SupEggs ID</h1>
+<p>Here you can delete your ID and everything that belongs to it, also when you do not have the game any more. SupEggs is made by Ary and Takku.</p>
+
+<form id="form" novalidate>
+<label>Your ID name<input id="name" type="text" maxlength="40" autocomplete="username" autocapitalize="none" spellcheck="false"></label>
+<label for="pass">Your password<span class="pw"><input id="pass" type="password" maxlength="200" autocomplete="current-password" autocapitalize="none" spellcheck="false"><button type="button" id="see" aria-pressed="false">Show</button></span></label>
+<label class="tick"><input type="checkbox" id="yes"><span>Delete everything for good. It cannot be undone.</span></label>
+<p class="say" id="say" role="status"></p>
+<button type="submit" id="go">Delete my ID</button>
+</form>
+<noscript><p><b>This form needs JavaScript.</b> You can also delete your ID in the game: open your player page and tap Delete my ID.</p></noscript>
+<div id="done" hidden>
+<h2 id="gone" tabindex="-1"></h2>
+<p>Everything that belonged to this ID is gone from our server. Thank you for playing with us!</p>
+</div>
+
+<h2>What is deleted at once</h2>
+<ul>
+<li>your ID name and your password. The name is free again, so another player can take it</li>
+<li>your whole game: eggs, characters, clothes, Kaudi, Gems, Hearts and level</li>
+<li>your friends list, your chats, nicknames, and gifts that are not opened yet</li>
+<li>the address for notifications on your phone</li>
+</ul>
+
+<h2>What stays a little longer</h2>
+<ul>
+<li>A report about you, or one that you sent, stays until Ary and Takku have looked at it, at most 90 days.</li>
+<li>A scrambled form of your internet address stays for up to one day. It stops people from trying too often.</li>
+<li>Ary and Takku have a short history of what they did, for example sending a present or ending a ban. If your ID name is in it, it stays there until newer lines push it out.</li>
+<li>Your phone keeps its own copy of the game. Delete the app, or clear the data of this website in your browser, and that is gone too.</li>
+</ul>
+
+<h2>If it does not work</h2>
+<ul>
+<li>Password forgotten? On a phone that is still logged in, open your player page in the game. There you can choose a new password without the old one, and it works here at once.</li>
+<li>While an ID is banned it cannot be deleted. A ban lasts 30 days at most.</li>
+<li>Anything else? Write to us on our YouTube channel, <a href="https://www.youtube.com/@Takku-and-Ary" rel="noopener">Takku and Ary</a>. Comments there are public, so never write your password.</li>
+</ul>
+<p><a href="/privacy.html">What we keep, and why</a></p>
+<p><a href="/">To the game</a></p>
+</main>
+<script src="/delete/delete.js"></script>
+</body>
+</html>
