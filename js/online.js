@@ -11,11 +11,12 @@ SUP.makeOnline = g => {
   let me = null, up = null, lastPush = 0, lastLook = 0, looking = false, due = 0, dueT = 0, tries = 0, shut = false, line = Promise.resolve();            // me: { id, secret, name, wins, asks: friend requests waiting, free: a new name costs nothing, because another player had this one first or, with lost, because Ary or Takku took it away, rules: said yes to our rules, reports: how many wait in the admin panel }, up: does the server answer, shut: it takes a break, so asking again soon is no use
   try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, lost: !!v.lost, rules: !!v.rules, pass: v.pass, boss: !!v.boss, reports: v.reports | 0 }; } catch (_) {}
   const keep = () => g.lsSet(KEY, JSON.stringify(me));
-  async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection
-    const own = me && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === me.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
+  async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection, 'late' that this device has another ID or none by now, so the answer is for nobody
+    const who = me, own = who && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === who.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
     try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, op === 'login' || op === 'enter' || op === 'got' ? { kit: 3 } : {}, op === 'login' && own ? Object.assign({ name: me.name }, STORE.old ? { old: STORE.old } : {}) : {}, me ? { id: me.id, secret: me.secret } : {}, data)), signal: stop.signal, keepalive: ['play', 'duel', 'call', 'again', 'out', 'leave'].includes(op) || !!(data && data.off) }); b = await r.json(); }          // keepalive: arrives even when the game is closed in this moment
     catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
+    if (own && me !== who) throw { code: 'late', text: 'Please try again.' };
     if (b && b.code === 'ban' && own) { g.lsSet(BAN, JSON.stringify({ id: me.id, until: Date.now() + b.secs * 1000, why: String(b.why || '') })); showBan(); } else if (b && b.ok && was) { g.lsSet(BAN, ''); location.reload(); }          // reload: it was ended early, start fresh
     if (b && b.code === 'rules' && own) { me.rules = false; keep(); }
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.', ideas: (b && b.ideas) || [] }; return b;
@@ -37,7 +38,7 @@ SUP.makeOnline = g => {
     banBox.querySelector('#banGo').onclick = look; if (!banBox.open) banBox.showModal(); clearTimeout(banT); banT = setTimeout(function end() { if (ban()) banT = setTimeout(end, Math.min(6e4, ban().until - Date.now() + 500)); else location.reload(); }, Math.min(6e4, b.until - Date.now() + 500));
     async function look() { const say = banBox.querySelector('#banSay'), go = banBox.querySelector('#banGo'), id = me && me.id; go.disabled = true; say.textContent = 'Checking…'; try { await call('login'); } catch (e) { if (e.code === 'auth') { gone(id); return; } const s = banBox && banBox.querySelector('#banSay'); if (s) { s.textContent = e.code === 'ban' ? 'Not yet.' : e.text; banBox.querySelector('#banGo').disabled = false; } } }
   }
-  const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { up = e.code === 'net' ? null : false; } } return !!up; };
+  const ready = async ms => { if (up === null) { try { await call('ping', {}, ms || 5000); up = true; } catch (e) { if (up === null && e.code !== 'net' && e.code !== 'late') up = false; } } return !!up; };
 
   /* ---------- the game on the server. The phone tells what was done (STORE.todo in game.js), soon after something important and otherwise now and then, because every write costs the database something. The answer is the real game ---------- */
   function soon(big, now) {                              // waits a moment for more to tell together, and longer every time it did not work. Nothing can get lost meanwhile: it is kept on this phone, and told at once when the game is left, before a duel or a gift, and when another phone asks for it
@@ -60,7 +61,9 @@ SUP.makeOnline = g => {
   const sorry = () => toast('Your ID name broke our rules, so it was taken away.', 'New name', askRename);
   function told(mark) { if (!me || !STORE.booted) return; if (mark === 'S') push(true).catch(() => {}); else look().catch(() => {}); }          // another phone with this ID: S, it just logged in and wants to know everything. T, something is new
   const drop = () => { pals.forget(); return bell.drop(); };          // this device has nothing to do with that ID any more: no notifications, and the names of friends go too
-  function gone(id) { if (!me || me.id !== id) return; me = null; banOver(); g.lsSet(BAN, ''); drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); toast('This device is no longer logged in to your ID'); }      // the ID was deleted, or got a new password on another device
+  const otherLogin = () => { let v = null; try { v = JSON.parse(g.lsGet(KEY)); } catch (_) {} return STORE.lsOk && (v && v.secret || '') !== (me ? me.secret : ''); };          // did another tab of this page log in or out? Then this one starts again with what is on this phone now
+  window.addEventListener('storage', e => { if (e.key === KEY && otherLogin()) location.reload(); });
+  function gone(id) { if (!me || me.id !== id) return; if (otherLogin()) { location.reload(); return; } me = null; banOver(); g.lsSet(BAN, ''); drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); toast('This device is no longer logged in to your ID'); }      // the ID was deleted, or got a new password on another device
   function connect() { STORE.uid = me.id; tries = 0; lastLook = Date.now(); keep(); g.changed(); }          // the game of this ID comes right after it, see takeSave
   document.addEventListener('visibilitychange', () => {
     if (!me || !STORE.booted) return; if (document.hidden) push().catch(() => {}); else if (Date.now() - lastLook > LOOK) look(true).catch(() => {}); else soon(true);
@@ -72,7 +75,7 @@ SUP.makeOnline = g => {
   function gotBox(list) { if (Array.isArray(list) && list.length && me && !(box && box.id === me.id)) { box = { id: me.id, list: list.filter(p => p && typeof p.id === 'string') }; openBox(); } }
   async function openBox() {                             // waits for a quiet moment: no egg half open, no window in the way
     clearTimeout(boxT); const b = box; if (!b) return; if (!me || me.id !== b.id) { box = null; return; } if (b.asked || !g.mayGive()) { boxT = setTimeout(openBox, 2500); return; }
-    let list = b.list.filter(p => !g.has(p.id)); if (!b.here) { b.asked = true; try { if (list.length) { await push(); const r = await call('got', { ids: list.map(p => p.id).slice(0, 60) }); g.remote(r.save); list = list.filter(p => (r.got || []).includes(p.id)); } b.here = list; } catch (_) { if (box === b) box = null; return; } b.asked = false; }          // the server puts them into the game. When that fails they come again
+    let list = b.list.filter(p => !g.has(p.id)); if (!b.here) { b.asked = true; try { if (list.length) { await push(); if (!me || me.id !== b.id) throw { code: 'late' }; const r = await call('got', { ids: list.map(p => p.id).slice(0, 60) }); g.remote(r.save); list = list.filter(p => (r.got || []).includes(p.id)); } b.here = list; } catch (_) { if (box === b) box = null; return; } b.asked = false; }          // the server puts them into the game. When that fails they come again
     if (box !== b) return; list = b.here; if (list.length && !g.mayGive()) { boxT = setTimeout(openBox, 1000); return; } box = null; if (!list.length) return; g.afterChange(); AU.reveal(3);
     openDlg('A present for you', '<div class="win"><div class="wobble on-egg">' + g.egg + '</div><h3>' + (list.length > 1 ? list.length + ' presents' : 'A present') + ' for you!</h3>' + list.map(p => {
       const eggs = g.rars.filter(r => p.eggs && p.eggs[r.id] > 0).map(r => '<span class="gf-it"><i>' + g.eggSvg(r.id) + '</i>' + (p.eggs[r.id] | 0) + ' ' + r.name + (p.eggs[r.id] > 1 ? ' eggs' : ' egg') + '</span>');
@@ -170,7 +173,7 @@ SUP.makeOnline = g => {
     onDlg('#dClose', () => g.openMe()); if (short) { q('#idName').disabled = true; q('#idSay').textContent = 'You need ' + (cost - g.gems()) + ' more. Gems come from daily rewards, playing 5 days a week and full collections.'; return; } watchName(); q('#idName').select();
     q('#idForm').addEventListener('submit', async e => {
       e.preventDefault(); const b = q('#idGo'); if (b.disabled) return; busy(b, true); const id = me.id, was = me.name; let r = null, bad = null, asked = false;
-      try { await push(); if (!b.isConnected) return; asked = true; r = await call('rename', { name: q('#idName').value }); } catch (x) { bad = x; if (asked && (x.code === 'net' || x.code === 'broken')) try { const l = await call('login'); if (l.name !== was) r = l; } catch (_) {} }          // no answer: it may have worked all the same, so look
+      try { await push(); if (!b.isConnected) return; asked = true; r = await call('rename', { name: q('#idName').value }); } catch (x) { bad = x; if (asked && ['net', 'broken', 'same'].includes(x.code)) try { const l = await call('login'); if (l.name !== was) r = l; } catch (_) {} }          // no answer, or asked twice: it may have worked all the same, so look
       if (!me || me.id !== id) return; if (r) { me.name = r.name; me.free = me.lost = false; keep(); if (r.save) g.remote(r.save); g.afterChange(); g.changed(); AU.reveal(2); toast('Hello, ' + me.name + '!'); if (b.isConnected) g.openMe(); } else if (b.isConnected) { busy(b, false); fail(bad); AU.bad(); }
     });
   }
@@ -183,7 +186,7 @@ SUP.makeOnline = g => {
       const b = e.currentTarget, id = me && me.id, stay = x => { if (b.isConnected) { busy(b, false); fail(x); AU.bad(); } }; if (!id) return; busy(b, true);
       try { await push(); } catch (_) { stay({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); return; } if (me && me.id !== id || !b.isConnected) return;
       if (me) try { await call('out'); } catch (x) { if (x.code === 'nopass') { me.pass = false; keep(); askOut(); return; } if (x.code !== 'auth') { stay(x); return; } }          // auth: it had worked before, only the answer got lost
-      me = null; g.lsSet(KEY, ''); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); g.startOver();          // whoever comes next is asked for their own age
+      me = null; g.startOver(); g.lsSet(KEY, ''); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload();          // whoever comes next is asked for their own age
     });
   }
   function askDelete() {
@@ -191,7 +194,8 @@ SUP.makeOnline = g => {
     onDlg('#dClose', () => g.openMe()).focus(); if (had) seePass();
     q('#idForm').addEventListener('submit', async e => {
       e.preventDefault(); const b = q('#idGo'), id = me && me.id, password = had ? q('#idPass').value : ''; if (b.disabled || !id) return; if (had && !password) { fail({ text: 'Type your password first.' }); return; } busy(b, true);
-      try { await patient('delete', had ? { password } : {}); } catch (x) { if (x.code === 'auth') { if (b.isConnected) dlg.close(); gone(id); return; } if (!b.isConnected) return; if (x.code === 'needpass') { me.pass = true; keep(); askDelete(); return; } busy(b, false); fail(x); AU.bad(); return; }
+      try { await patient('delete', had ? { password } : {}); } catch (x) { let off = false; if (x.code === 'auth') try { await call('name', { name: me.name }); off = true; } catch (_) {}          // asked twice, because the answer got lost: this login is over, and when the name is free the ID is gone
+        if (off) { /* it worked */ } else if (x.code === 'auth') { if (b.isConnected) dlg.close(); gone(id); return; } else { if (!b.isConnected) return; if (x.code === 'needpass') { me.pass = true; keep(); askDelete(); return; } busy(b, false); fail(x); AU.bad(); return; } }
       if (me && me.id !== id) return; me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.lsSet(ASKED, g.today()); g.changed(); if (b.isConnected) dlg.close(); toast('Your ID was deleted');
     });
   }
@@ -213,9 +217,10 @@ SUP.makeOnline = g => {
   let turn = 0, quit = null, pending = Promise.resolve();          // turn: goes up with every new screen, so an old search stops by itself. quit: ends the waiting on the screen, and the server hears it, so nobody is sent to a player who has gone. pending: done once the server has answered everything about duels that was sent so far
   const track = p => { pending = Promise.all([pending, p.catch(() => {})]); return p; }, giveUp = duel => { track(call('duel', { duel, quit: true })); }, leave = room => { track(call('leave', { room }).then(r => { if (r.duel) giveUp(r.duel); })); };          // leave: a duel that began in this moment is given up
   async function settled(n) { for (let p; p !== pending;) await (p = pending); await push(); return n === turn; }          // before every new search. Otherwise a late answer to the old one could give up the new duel. Says if the screen that asked is still there
+  const until = n => g.setStop(() => { if (turn === n) turn++; });          // when this window closes, an answer that is still on its way counts for nothing
   function lobby(team) {
-    turn++; g.endGame(); openDlg('Duel a player', '<div class="panel-head"><h3>Duel a player</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="win"><button class="btn primary" type="button" id="onQuick">Find anyone</button><p>Meets the next player who is looking too.</p><hr><h4>Duel a friend</h4><button class="btn" type="button" id="onRoom">Make a code for a friend</button><form class="on-join" id="onJoin"><input id="onCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Code from your friend"><button class="btn" type="submit" id="onGo">Join</button></form><p class="id-say" id="idSay" role="status"></p></div>');
-    onDlg('#dClose', () => dlg.close()); onDlg('#onQuick', () => search(team)); onDlg('#onRoom', () => host(team));
+    const at = ++turn; g.endGame(); openDlg('Duel a player', '<div class="panel-head"><h3>Duel a player</h3><button class="btn quiet" type="button" id="dClose">Close</button></div><div class="win"><button class="btn primary" type="button" id="onQuick">Find anyone</button><p>Meets the next player who is looking too.</p><hr><h4>Duel a friend</h4><button class="btn" type="button" id="onRoom">Make a code for a friend</button><form class="on-join" id="onJoin"><input id="onCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="CODE" aria-label="Code from your friend"><button class="btn" type="submit" id="onGo">Join</button></form><p class="id-say" id="idSay" role="status"></p></div>');
+    until(at); onDlg('#dClose', () => dlg.close()); onDlg('#onQuick', () => search(team)); onDlg('#onRoom', () => host(team));
     q('#onJoin').addEventListener('submit', async e => { e.preventDefault(); const b = q('#onGo'), room = q('#onCode').value.toUpperCase().replace(ABC, ''), n = turn; busy(b, true); try { if (!await settled(n)) return; const r = await track(call('join', { team: g.ids(team), lv: g.level(), room })); if (n === turn && dlg.open) begin(r.duel, team); else giveUp(r.duel); } catch (x) { busy(b, false); if (n === turn) { fail(x); AU.bad(); } } });
   }
   function waiting(title, body, room) {                  // a screen that stops looking when it is closed
@@ -235,7 +240,7 @@ SUP.makeOnline = g => {
     poll(n, 3000, () => { if (Date.now() - t0 > 300000) { if (q('#onTxt')) q('#onTxt').textContent = ''; throw { code: 'no', text: 'Nobody else is looking right now. Please try again later.' }; } if (!told && Date.now() - t0 > 30000 && q('#onTxt')) { told = true; q('#onTxt').textContent = 'Nobody else is looking right now. Keep waiting, or play a café visitor meanwhile.'; const b = document.createElement('button'); b.className = 'btn primary'; b.type = 'button'; b.textContent = 'Play a visitor'; b.onclick = () => { g.endGame(); g.visitor(team); }; q('#onFoot').prepend(b); } const small = asked++ % 2; return call('find', Object.assign({ team: g.ids(team), lv: g.level() }, small ? { look: false } : {})).then(r => { if (n !== turn && !small && !r.duel) leave(''); return r; }); }, d => begin(d, team), () => document.hidden);          // small: every second time it is enough to ask if somebody has found me. leave: this question was still on its way when the search was stopped, so the player may sit there again
   }
   async function host(team) {
-    const b = q('#onRoom'), at = turn; busy(b, true); let room; try { if (!await settled(at)) return; room = (await track(call('room', { team: g.ids(team), lv: g.level() }))).room; } catch (x) { busy(b, false); if (at === turn) fail(x); return; } if (at !== turn || !dlg.open) return;
+    const b = q('#onRoom'), at = turn; busy(b, true); let room; try { if (!await settled(at)) return; room = (await track(call('room', { team: g.ids(team), lv: g.level() }))).room; } catch (x) { busy(b, false); if (at === turn) fail(x); return; } if (at !== turn || !dlg.open) { leave(room); return; }
     const n = waiting('Your duel code', '<p class="id-code big" id="idCode">' + room + '</p><p>Your friend opens Play, Duel a real player, and types this code. It works for 10 minutes.</p><button class="btn primary" type="button" id="onShare">Send the code</button>', () => room);
     onDlg('#onShare', async e => { const b = e.currentTarget, text = 'Duel me in SupEggs! My code is ' + room + '. ' + g.siteUrl; try { if (navigator.share) await navigator.share({ text }); else await copy(text, b); } catch (_) {} });
     const t0 = Date.now(); poll(n, 3000, () => { if (Date.now() - t0 > 610000) throw { code: 'no', text: 'Nobody came within 10 minutes, so this code has ended. You can make a new one.' }; return call('wait'); }, d => begin(d, team));
@@ -259,15 +264,15 @@ SUP.makeOnline = g => {
 
   /* ---------- the duel itself. Both sides ask the server what happened, and the fights are drawn by duel.js ---------- */
   async function begin(duel, team) {
-    const n = ++turn; g.setStop(null); let view; for (let i = 0; !view; i++) { try { view = await call('duel', { duel }); } catch (e) { if (n !== turn) { giveUp(duel); return; } if (i > 4 || e.code !== 'net') { fail(e); return; } await wait(700); } }
+    const n = ++turn; until(n); let view; for (let i = 0; !view; i++) { try { view = await call('duel', { duel }); } catch (e) { if (n !== turn) { giveUp(duel); return; } if (i > 4 || !['net', 'broken', 'busy', 'slow'].includes(e.code)) { g.setStop(null); fail(e); return; } await wait(700 + 500 * i); } }
     if (n !== turn || !dlg.open) { giveUp(duel); return; }
-    let over = view.over, kick = null; const net = { duel, view, name: view.name, pid: view.pid, lv: view.lv, onView: null, onLost: null, play: (card, cheer) => { choice = { card, cheer, round: net.view.rounds.length }; if (kick) kick(); } }; let choice = null;
-    g.netDuel(net, team, () => { if (turn === n) turn++; if (!over) giveUp(duel); });
+    let over = view.over, kick = null; const net = { duel, view, name: view.name, pid: view.pid, lv: view.lv, onView: null, onLost: null, onBack: null, play: (card, cheer) => { choice = { card, cheer, round: net.view.rounds.length }; if (kick) kick(); } }; let choice = null;
+    g.setStop(null); g.netDuel(net, team, () => { if (turn === n) turn++; if (!over) giveUp(duel); });
     AU.reveal(2); let bad = 0, still = 0;                  // still: how often in a row the other one was not ready yet. Then the looks get a little slower
     while (n === turn && !over) {
-      still = net.view.chosen ? still + 1 : 0; await Promise.race([wait(choice ? 1200 : still ? Math.min(2500, 1000 + 200 * still) : net.view.ready ? 4000 : 3000), new Promise(r => { kick = r; })]); kick = null; if (n !== turn) return;
+      still = net.view.chosen ? still + 1 : 0; await Promise.race([wait(bad > 2 ? 2500 : choice ? 1200 : still ? Math.min(2500, 1000 + 200 * still) : net.view.ready ? 4000 : 3000), new Promise(r => { kick = r; })]); kick = null; if (n !== turn) return;
       const c = choice; try { const v = await call('duel', Object.assign({ duel, pass: net.view.pass }, c || {}), 6000); if (n !== turn) return; if (choice === c) choice = null; bad = 0; net.view = v; over = v.over; if (net.onView) net.onView(v); }
-      catch (e) { if (n !== turn) return; if (e.code === 'gone' || e.code === 'auth' || ++bad > 14) { over = true; if (net.onLost) net.onLost(); return; } if (e.code !== 'net' && e.code !== 'broken') choice = null; }
+      catch (e) { if (n !== turn) return; if (e.code === 'gone' || e.code === 'auth' || ++bad > 14) { over = true; if (net.onLost) net.onLost(); return; } if (c && choice === c && (e.code === 'card' || e.code === 'bad')) { choice = null; if (net.onBack) net.onBack(); } }          // onBack: the server did not take this card, so another one can be chosen. After any other trouble the same one is sent again
     }
   }
 

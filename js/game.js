@@ -721,7 +721,7 @@ const SAVE_KEY = 'supeggs.save.v1', SOUND_KEY = 'supeggs.sound';
 const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
 const newLog = () => ({ log: RU.code(6), at: 0, acts: [] });
-const STORE = { uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, todo: newLog() };      // rev: the server's save this game is built on. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not
+const STORE = { uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, todo: newLog(), raw: '' };      // rev: the server's save this game is built on. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not. raw: the save on this phone as this tab wrote or read it last
 let SHOW = null;                                      // the real game of this player, while a pretend one takes its place for the tutorial (startShow). As long as it rests here nothing is saved, told to the server or taken from it
 const NOT = { ok: false, news: [], xp: 0 }, BIG = ['open', 'gift', 'spin', 'buy', 'piece', 'make', 'up', 'net', 'guest'];          // BIG: the server hears of these within two minutes, of the rest a little later
 const low = () => { const q = D.q; return q.n.length < 3 || q.h.length < 4 || (q.w || []).length < 2 || Object.values(q.in).some(L => L.length < 2); };          // little luck is left that was decided ahead, and only the server has more
@@ -731,17 +731,17 @@ function act(a) {                                     // the only way to change 
   saveProgress(); return r;
 }
 const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo } : {});
-function saveProgress() { if (SHOW) return; STORE.lsOk = lsSet(SAVE_KEY, JSON.stringify(docNow())); renderSaveNote(); }
+function saveProgress() { if (SHOW) return; const raw = JSON.stringify(docNow()); STORE.lsOk = lsSet(SAVE_KEY, raw); if (STORE.lsOk) STORE.raw = raw; renderSaveNote(); }
 function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.hearts(n); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
 const same = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]));
 const shown = d => [d.inv, d.w, Object.assign({}, d.x, { wAt: 0, dAt: 0, nets: 0, got: 0 }), d.c.jobs, d.c.sum, d.found, d.p.nest, d.p.nextAt, d.p.day, d.p.opened];          // the parts a player can see
 function heard(s) { const T = STORE.todo, n = (s.logs[T.log] || 0) - T.at; if (n > 0) { T.acts.splice(0, n); T.at += n; } }          // what is in this save of the server does not have to be told again
 function remote(s, sure) {                            // a save from the server. sure: nothing newer can be on its way, so it counts even if this device claims to be further
-  if (!RU.whole(s)) return; if (s.rev < STORE.rev) { if (!sure) return; STORE.rev = s.rev; } heard(s); if (STORE.pending && !STORE.pending.tab && STORE.pending.rev > s.rev) return; STORE.pending = s; if (STORE.booted && idleNow()) adoptPending(true);
+  if (!RU.whole(s)) return; elsewhere(); if (s.rev < STORE.rev) { if (!sure) return; STORE.rev = s.rev; } heard(s); if (STORE.pending && STORE.pending.rev > s.rev) return; STORE.pending = s; if (STORE.booted && idleNow()) adoptPending(true);
 }
 function adoptPending(refresh) {                      // takes the save that is waiting, and does on top of it what the server has not heard of yet. When both agree nobody notices
-  if (SHOW) return false; const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D));
-  put(s); STORE.rev = s.rev; if (s.tab) { if (STORE.uid) STORE.todo = s.todo; } else STORE.todo.acts.forEach(a => RU.run(D, a, a.t)); RU.arrive(D, nowMs()); saveProgress(); if (same(shown(was), shown(D))) return false; if (refresh) { refreshAll(); renderMe(); } return true;
+  if (SHOW) return false; elsewhere(); const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D)), in_ = new Set(s.tab && s.todo ? s.todo.acts.map(asText) : []); if (!s.tab) heard(s);          // in_: what this save has already
+  put(s); STORE.rev = s.rev; STORE.todo.acts.forEach(a => { if (!in_.has(asText(a))) RU.run(D, a, a.t); }); RU.arrive(D, nowMs()); saveProgress(); if (same(shown(was), shown(D))) return false; if (refresh) { refreshAll(); renderMe(); } return true;
 }
 function takeSave(s) { SHOW = null; Object.assign(STORE, { pending: null, old: null, rev: s.rev, todo: newLog() }); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
 function alone() { Object.assign(STORE, { uid: null, pending: null, failed: false, todo: newLog() }); RU.fill(D); if (STORE.booted) saveProgress(); }      // no ID any more: this device goes on by itself
@@ -766,10 +766,20 @@ async function bootProgress() {                       // ready once a game is in
   if (good) { put(d); STORE.rev = d.rev; } else if (old) { put(RU.takeOver(old, nowMs())); STORE.rev = old.rev; } else put(RU.newGame(nowMs()));
   RU.fill(D); STORE.booted = true; saveProgress();
 }
-window.addEventListener('storage', e => {             // another tab of this page went on with the game: take it when this one is idle
-  if (e.key !== SAVE_KEY || !e.newValue || !STORE.booted) return; let d = null; try { d = JSON.parse(e.newValue); } catch (_) {} if (!RU.whole(d) || (d.uid || null) !== STORE.uid || STORE.uid && !d.todo) return;
-  const n = T => T.at + T.acts.length; if (d.rev < STORE.rev || d.rev === STORE.rev && !(STORE.uid && n(d.todo) > n(STORE.todo))) return; d.tab = true; STORE.pending = d; if (idleNow()) adoptPending(true);
-});
+const asText = JSON.stringify;
+function elsewhere(raw = lsGet(SAVE_KEY)) {           // has another tab of this page gone on with the game? Then this one goes on from there. It looks before anything is saved, so nothing gets lost that only one of them knows of. raw: a save of any tab
+  if (SHOW || !STORE.booted || !raw || raw === STORE.raw) return; STORE.raw = raw; let d = null; try { d = JSON.parse(raw); } catch (_) {} if (!RU.whole(d) || (d.uid || null) !== STORE.uid) return;
+  const T = STORE.todo, O = d.todo, acts = T.acts; let news = false; if (STORE.uid) { if (!O || !Array.isArray(O.acts) || !Number.isInteger(O.at)) return; if (O.log === T.log || !acts.length) news = bothTabs(T, O); }
+  if (d.rev <= STORE.rev && !news || STORE.pending && STORE.pending.rev > d.rev) return; if (d.rev < STORE.rev) d = JSON.parse(asText(Object.assign(docNow(), { todo: { acts } }))); d.tab = true; STORE.pending = d;          // when this tab has the newer save, only what the other one did is done on top of it
+}
+function bothTabs(T, O) {                             // T: what the server has not heard of, as this tab knows it, O: as the other one knows it. T gets what is missing in it, and both tabs end up with the same list. Says if anything was missing
+  if (O.log !== T.log) Object.assign(T, { log: O.log, at: O.at, acts: [] });
+  const at = Math.max(T.at, O.at), left = (A, B) => { const has = new Set(B.acts.map(asText)); let n = at - A.at; return A.acts.filter(a => !(n > 0 && !has.has(asText(a)) && n--)); };          // left: without what the server has heard of since, and so the other list does not have it any more
+  const a = left(T, O), b = left(O, T); let k = 0; while (k < a.length && k < b.length && asText(a[k]) === asText(b[k])) k++;
+  const x = a.splice(k), mine = new Set(x.map(asText)), y = b.slice(k).filter(v => !mine.has(asText(v))), news = y.length > 0;          // x and y: what only one of them did. Both at the same moment is rare, then it goes by the time
+  while (x.length || y.length) a.push((!y.length || x.length && (x[0].t < y[0].t || x[0].t === y[0].t && asText(x[0]) < asText(y[0])) ? x : y).shift()); T.at = at; T.acts = a; return news;
+}
+window.addEventListener('storage', e => { if (e.key !== SAVE_KEY) return; elsewhere(e.newValue); elsewhere(); if (STORE.pending && idleNow()) adoptPending(true); });
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, hits: 0, nb: 1, spots: [], lock: false, next: null, calm: 0, knocks: 0, t: 0, shake: 0, sq: 0, sqv: 0, kick: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
@@ -954,7 +964,7 @@ function reveal(view) {                         // view: a character from the al
   burstAt(base, Math.round(RAR[ri].sparks * (RM ? 0.4 : 1)), 'oct', [RAR[ri].glow, '#fff', '#FFC93C', RAR[ri].hex], 5.5, 0.1, 1.5, 3, 1.2);
   charRoot = buildChar(c); charRoot.position.y = PED_TOP + 0.02; charRoot.scale.setScalar(0.01); scene.add(charRoot); S.cyaw = 0; S.cyawV = 0;
   cardG = buildCard(boost(c)); cardG.position.set(0, 0.55, -1.5); cardG.scale.setScalar(0.001); scene.add(cardG);
-  stageEl.classList.add('popup'); document.body.classList.add('lock'); stageEl.setAttribute('role', 'dialog'); stageEl.setAttribute('aria-modal', 'true'); requestAnimationFrame(fit);
+  stageEl.classList.add('popup'); document.body.classList.add('lock'); stageEl.setAttribute('role', 'dialog'); stageEl.setAttribute('aria-modal', 'true'); cover(true); requestAnimationFrame(fit);
   $('#npName').textContent = c.name; const p = $('#npPill'); p.textContent = RAR[ri].name; p.className = 'pill ' + c.r; np.hidden = true; np.classList.remove('out'); void np.offsetWidth; np.hidden = false;
   $('#rvName').textContent = c.name; $('#rvPill').textContent = RAR[ri].name; $('#rvPill').className = 'pill ' + c.r; $('#rvLore').textContent = c.kind + '. ' + c.lore;
   const rn = $('#rvNew'); rn.innerHTML = S.preview ? 'Test egg' : SHOW ? 'Just a show' : S.isNew ? 'New' : CRUMB + '+' + crumbTxt(S.gotCrumbs || 0); rn.classList.toggle('new', S.preview || S.isNew); rn.hidden = S.view; $('#shareBtn').hidden = !!SHOW; syncLv();
@@ -1011,14 +1021,19 @@ function stepReveal(dt) {
     if (S.cardOverride !== undefined) cardG.rotation.y = S.cardOverride; cardG.userData.fm.uniforms.time.value = S.t;
   }
 }
+let covered = [];                                     // what lies behind the reveal. The keyboard and screen readers cannot get there until it closes
+function cover(on) {
+  covered.forEach(e => { e.inert = false; }); covered = []; if (!on) return;
+  for (let e = stageEl; e !== document.body; e = e.parentElement) for (const s of e.parentElement.children) if (s !== e && !s.inert && !s.matches('dialog, script, style, audio, .toast, .vc')) { s.inert = true; covered.push(s); }
+}
 function closeReveal() {
   if (S.st !== 'reveal') return; if (S.watch) { const w = S.watch; S.watch = null; w.onclose = null; w.destroy(); }          // watch: the back button of the phone, see reveal()
   S.cardHeld = false; S.target = null;
   dropModels();
-  stageEl.classList.remove('popup'); document.body.classList.remove('lock'); stageEl.removeAttribute('role'); stageEl.removeAttribute('aria-modal');
+  stageEl.classList.remove('popup'); document.body.classList.remove('lock'); stageEl.removeAttribute('role'); stageEl.removeAttribute('aria-modal'); cover(false);
   np.hidden = true; $('#revealBar').hidden = true; $('#closeBtn').hidden = true; requestAnimationFrame(fit);
   if (S.news && S.news.length) toast(S.news.join('. ')); S.news = null;
-  if (S.view) { S.view = false; const k = S.back; if (k.preview) loadEgg(k.rar, true); else startNext(k.rar); return; }
+  if (S.view) { S.view = false; const k = S.back, b = $('#album [data-c="' + S.ch.id + '"]'); if (k.preview) loadEgg(k.rar, true); else startNext(k.rar); if (b) b.focus({ preventScroll: true }); return; }
   if (S.preview) loadEgg(S.rar, true); else startNext(S.rar);
   canvas.focus({ preventScroll: true }); if (guideOn()) guideShow();
 }
@@ -1334,8 +1349,9 @@ function startDuel(raw, net, left, again) {           // net: the real player fr
   const full = c => Object.assign({}, CH[c.id], c), team = net ? net.view.me.map(full) : bond(raw);
   if (stopGame) return; AU.unlock(); openDlg('Card duel', '<div class="panel-head"><h3>Card duel</h3><button class="btn quiet" type="button" id="dQuit">Leave</button></div><div class="du" id="duHost"></div>'); onDlg('#dQuit', () => dlg.close()); dlg.scrollTop = 0;
   const look = (c, foe) => { const dark = !FOUND[c.id]; return { name: dark ? 'Mystery' : c.name, dark, tag: foe ? (net && c.lv > 1 ? '<i class="du-star lv">Lv ' + c.lv + '</i>' : '') : lvTag(c.id) + (c.pal ? '<i class="du-pal" title="' + pairName(palOf(c.id)) + '">' + signOf(palOf(c.id)) + '</i>' : ''), pic: shot(c, foe), bg: RAR[RI[c.r]].hex, stars: CFG.duel.cost[c.r] }; };       // someone the player has not met yet stays a dark shape
-  duelRedraw = false; const foe = net ? net.view.foe.map(full) : again || DU.visitor(team), stop = SUP.duel.run($('#duHost'), { rules: DU, team, net, foe, same: !!again, smart: CFG.duel.smart[duelLevel()], level: net ? 'Level ' + net.lv : LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, lost: () => { endGame(); openDlg('Duel over', '<div class="win"><h3>The connection broke</h3><p>This duel could not go on. You lost nothing.</p><button class="btn primary" type="button" id="dClose">Close</button></div>'); onDlg('#dClose', () => dlg.close()).focus(); }, end: (win, gone) => endDuel(win, raw, net, gone, foe) });
-  stopGame = () => { stop(); if (left) left(); if (duelRedraw) { duelRedraw = false; afterChange(); } };
+  duelRedraw = false; let stop = null; const mine = stopGame = () => { if (stop) stop(); if (left) left(); if (duelRedraw) { duelRedraw = false; afterChange(); } };          // it is there before the duel starts, because the other player may have gone already. Then the duel is over at once, and the window with the result has its own
+  const foe = net ? net.view.foe.map(full) : again || DU.visitor(team); stop = SUP.duel.run($('#duHost'), { rules: DU, team, net, foe, same: !!again, smart: CFG.duel.smart[duelLevel()], level: net ? 'Level ' + net.lv : LEVELS[duelLevel()], calm: RM, rand: randInt, AU, buzz, look, lost: () => { endGame(); openDlg('Duel over', '<div class="win"><h3>The connection broke</h3><p>This duel could not go on. You lost nothing.</p><button class="btn primary" type="button" id="dClose">Close</button></div>'); onDlg('#dClose', () => dlg.close()).focus(); }, end: (win, gone) => endDuel(win, raw, net, gone, foe) });
+  if (stopGame !== mine) stop();
 }
 function endDuel(win, team, net, gone, foe) {                    // pays at once, then hands back what the last button opens
   const r = net ? act({ a: 'net', d: net.duel, end: win ? 'won' : gone === 'me' ? 'left' : 'lost' }) : win ? act({ a: 'vis' }) : NOT, paid = r.paid, news = newsTxt(r), got = r.xp; if (net && win && NET.me()) NET.me().wins++; duelRedraw = r.ok;      // the server asks its referee how a duel against a real player ended. The coins on screen wait for the end of the fight, or they would give the winner away
@@ -1580,7 +1596,7 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg, onDlg, endGame, remote, setClock, takeSave, alone, renderSaveNote, afterChange, whole: RU.whole, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
   onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.free || m.pass === false || m.reports > 0); NET.pals.paint(); b.classList.toggle('news', on); b.title = !on ? '' : m.free ? 'You can pick a new name' : m.pass === false ? 'Choose a password' : 'There are new reports'; },
-  startOver: () => { SHOW = null; Object.assign(STORE, { rev: 0, uid: null, pending: null, todo: newLog() }); put(RU.newGame(nowMs())); saveProgress(); location.reload(); },          // after logging out: an empty game, and the page starts from the beginning
+  startOver: () => { SHOW = null; Object.assign(STORE, { rev: 0, uid: null, pending: null, todo: newLog() }); put(RU.newGame(nowMs())); saveProgress(); },          // after logging out: an empty game
   pickFor: (go, label) => pickTeam(true, go, label), mayDuel: () => (!isOpen('online') ? 'Duels with friends open at level ' + PL.unlock.online + '.' : Object.keys(FOUND).length < 3 ? 'Meet 3 characters first, then you can duel.' : ''), cards: () => Object.keys(FOUND).length, free: () => !dlg.open && !asking && !guideOn() && !stageEl.classList.contains('popup'),          // free: nothing is going on that an invitation would interrupt
   eggSvg, rars: RAR, has: id => X.got.includes(id), mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !asking && !guideOn() && idleNow(),
   pic: id => (CH[id] ? { name: CH[id].name, pic: shot(CH[id], true) } : null),
@@ -1592,7 +1608,7 @@ const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg,
 
 /* ---------- the daily wheel: see wheel.js ---------- */
 const WHEEL = SUP.makeWheel({ $, AU, buzz, RM, RU, D, rars: RAR, dlg, dlgB, openDlg, onDlg, onClose: f => { dlgDone = f; }, act, toast, num, fmt, crumbTxt, gemTxt, eggSvg, COIN, GEM, GEM_HEART, CRUMB, lockCard, now: nowMs, after: () => { afterChange(); renderFound(); },
-  news: () => (NET.me() ? NET.look().catch(() => {}) : null),          // news: asks the server how things stand, for a player with an ID
+  news: () => (NET.me() ? NET.look().then(() => true, () => false) : null),          // news: asks the server how things stand, for a player with an ID, and says if it answered
   canOpen: r => idleNow() && INV[r] > 0 && !lockInfo(nowMs(), r), openEgg: r => { setTab('eggs'); loadEgg(r, false); } });
 
 /* ---------- frame loop ---------- */

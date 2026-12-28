@@ -6,7 +6,8 @@ const KEY = 'supeggs.bell', END = 'supeggs.bellEnd', NO = 'supeggs.bellNo', BOX 
 SUP.makeBell = (g, n) => {
   const can = 'serviceWorker' in navigator && 'PushManager' in window && 'Notification' in window && 'caches' in window;
   const apple = /iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-  let pub = null, busy = false;                          // pub: the public key of our server, '' when it cannot send
+  let pub = null, busy = false, turn = 0, line = Promise.resolve();          // pub: the public key of our server, '' when it cannot send. turn: goes up when this device has nothing to do with the ID any more, so a connect that is on its way stops. line: connecting and cleaning up, one after the other
+  const next = fn => { const p = line.then(fn); line = p.catch(() => {}); return p; };
   const bytes = s => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0));
   const ready = () => Promise.race([navigator.serviceWorker.ready, new Promise((_, no) => setTimeout(() => no({ text: 'Notifications could not start. Please open the game again.' }), 8000))]);
   async function look() { if (can && pub === null) try { pub = (await n.call('tunekey')).key || ''; } catch (_) {} return state(); }          // is the server able to send?
@@ -14,22 +15,26 @@ SUP.makeBell = (g, n) => {
     if (!can) return apple ? 'install' : 'none'; if (!pub || !n.me()) return 'none'; if (Notification.permission === 'denied') return 'blocked';
     return Notification.permission === 'granted' && g.lsGet(KEY) === n.me().id ? 'on' : 'off';
   }
-  async function connect() {
-    const id = n.me().id, reg = await ready(), key = bytes(pub); let sub = await reg.pushManager.getSubscription();
-    if (sub) { const old = sub.options && sub.options.applicationServerKey; if (old && String(new Uint8Array(old)) !== String(key)) { await sub.unsubscribe(); sub = null; } }          // it belongs to an old key
-    if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key });
-    const k = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''), r = await n.call('tune', { end: sub.endpoint, k });
-    if (!n.me() || n.me().id !== id) { await drop(); return; }
-    await (await caches.open(BOX)).put('/bell', new Response(JSON.stringify({ id, f: r.f, k }))); g.lsSet(KEY, id); g.lsSet(END, sub.endpoint);
+  function connect(asked) {                              // asked: the player wants it now. Otherwise only when it is still on once it is its turn
+    const at = turn, id = n.me() && n.me().id, over = () => turn !== at || !n.me() || n.me().id !== id; return next(async () => {
+      if (over() || !asked && state() !== 'on') return;
+      try {
+        const reg = await ready(), key = bytes(pub); let sub = await reg.pushManager.getSubscription();
+        if (sub) { const old = sub.options && sub.options.applicationServerKey; if (old && String(new Uint8Array(old)) !== String(key)) { await sub.unsubscribe(); sub = null; } }          // it belongs to an old key
+        if (!sub && !over()) sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }); if (over()) return;
+        const k = [...crypto.getRandomValues(new Uint8Array(16))].map(x => x.toString(16).padStart(2, '0')).join(''), r = await n.call('tune', { end: sub.endpoint, k }); if (over()) return;
+        await (await caches.open(BOX)).put('/bell', new Response(JSON.stringify({ id, f: r.f, k }))); if (!over()) { g.lsSet(KEY, id); g.lsSet(END, sub.endpoint); }
+      } finally { if (over()) await clean(); }
+    });
   }
   async function on() {                                  // only after a tap, or the browser does not ask
     if (busy) return state(); busy = true;
-    try { if (await Notification.requestPermission() === 'granted') await connect(); } catch (e) { throw { text: e && e.text || 'This browser could not turn on notifications.' }; } finally { busy = false; } return state();
+    try { if (await Notification.requestPermission() === 'granted') await connect(true); } catch (e) { throw { text: e && e.text || 'This browser could not turn on notifications.' }; } finally { busy = false; } return state();
   }
-  async function off() { await n.call('tune', { off: true }); await drop(); return state(); }
-  async function drop() {                                // this device is not to ring any more, also without a connection
-    g.lsSet(KEY, ''); g.lsSet(END, ''); if (!can) return; try { await caches.delete(BOX); const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (_) {}
-  }
+  const off = () => { const id = n.me() && n.me().id; return next(async () => { if (n.me() && n.me().id === id) { await n.call('tune', { off: true }); forget(); await clean(); } return state(); }); };
+  const forget = () => { g.lsSet(KEY, ''); g.lsSet(END, ''); }, wipe = () => caches.delete(BOX).catch(() => {});
+  async function clean() { await wipe(); try { const reg = await navigator.serviceWorker.getRegistration(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await sub.unsubscribe(); } catch (_) {} }
+  async function drop() { turn++; forget(); if (can) { wipe(); await Promise.race([next(clean), new Promise(r => setTimeout(r, 3000))]); } }          // this device is not to ring any more, also without a connection. Nobody waits for it longer than three seconds
   async function start() {                               // browsers change the address of a device now and then
     if (!can || !g.lsGet(KEY)) return; if (!n.me() || g.lsGet(KEY) !== n.me().id) { drop(); return; } if (await look() !== 'on') return;
     try { const sub = await (await ready()).pushManager.getSubscription(), old = sub && sub.options && sub.options.applicationServerKey; if (!sub || sub.endpoint !== g.lsGet(END) || old && String(new Uint8Array(old)) !== String(bytes(pub))) await connect(); } catch (_) {}
