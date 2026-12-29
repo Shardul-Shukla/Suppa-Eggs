@@ -5,7 +5,7 @@ if (window.top !== window.self) { document.body.textContent = ''; return; }     
 const KEY = 'supeggs.admin', ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ', RAR = ['common', 'uncommon', 'rare', 'epic', 'legendary', 'mythic', 'special'], app = document.getElementById('app'), askBox = document.getElementById('ask'), NAMES = Object.fromEntries(SUP.chars.map(c => [c.id, c.name]));
 try { localStorage.removeItem(KEY); } catch (_) {}          // the first panel could keep the code on the phone, this one never does
 let who = null; try { const v = JSON.parse(localStorage.getItem('supeggs.id')); if (v && v.id && v.secret) who = { id: v.id, secret: v.secret }; } catch (_) {}
-let code = '', me = '', tab = 'home', turn = 0, at = '', to = ''; try { code = sessionStorage.getItem(KEY) || ''; } catch (_) {}          // the code is forgotten when this tab or the app is closed. at: the page on the screen, to: the one that was asked for last. They differ only until it is there
+let code = '', me = '', tab = 'home', turn = 0, at = '', to = '', here = null, old = false; try { code = sessionStorage.getItem(KEY) || ''; } catch (_) {}          // the code is forgotten when this tab or the app is closed. at: the page on the screen, to: the one that was asked for last. They differ only until it is there. here: how to load the page on the screen again, old: something in it was changed while another page was on its way
 function h(tag, props, ...kids) { const e = document.createElement(tag); Object.entries(props || {}).forEach(([k, v]) => { if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (k === 'class') e.className = v; else if (v === true) e.setAttribute(k, ''); else if (v !== false && v != null) e.setAttribute(k, v); }); kids.flat().forEach(c => { if (c != null && c !== false) e.append(c); }); return e; }
 const WHY = { rude: 'Mean or rude', private: 'Asks for private things', adult: 'Sexual or scary', name: 'Bad name', cheat: 'Cheating or spam', other: 'Something else' };          // the same as in js/friends.js, and WHYS in api/index.py
 const rand = n => [...crypto.getRandomValues(new Uint8Array(n))].map(v => ABC[v & 31]).join(''), num = v => Number(v || 0).toLocaleString('en-IN');
@@ -17,7 +17,7 @@ async function call(what, data) {
   if (!b.ok) throw b; me = b.me; return b;
 }
 const OUT = ['admin', 'code', 'nocode', 'auth', 'slow'], trouble = x => { if (OUT.includes(x.code)) { forget(); door(x.text); } else toast(x.text || 'Something went wrong.'); };
-const run = (b, fn) => async e => { if (e) e.preventDefault(); if (b.disabled) return; b.disabled = true; const p = to; try { await fn(() => p === to); } catch (x) { trouble(x); } finally { b.disabled = false; } };          // fn can ask if the same page is still open. Whoever tapped on something else in the meantime is not pulled back
+const run = (b, fn) => async e => { if (e) e.preventDefault(); if (b.disabled) return; b.disabled = true; const p = to; try { await fn(() => p === to || !(old = true)); } catch (x) { trouble(x); } finally { b.disabled = false; } };          // fn can ask if the same page is still open. Whoever tapped on something else in the meantime is not pulled back, and then the page that was left is old
 const btn = (text, fn, cls) => { const b = h('button', { type: 'button', class: 'btn ' + (cls || '') }, text); b.addEventListener('click', run(b, fn)); return b; };
 function sure(title, text, yes, danger) {              // big things are asked twice
   return new Promise(ok => { let v = false; const no = h('button', { type: 'button', class: 'btn', onclick: () => askBox.close() }, 'Cancel'); askBox.replaceChildren(h('div', {}, h('h2', { id: 'askT' }, title), h('p', {}, text), h('div', { class: 'row' }, no, h('button', { type: 'button', class: 'btn ' + (danger ? 'danger' : 'primary'), onclick: () => { v = true; askBox.close(); } }, yes)))); askBox.onclose = () => ok(v); askBox.showModal(); no.focus(); });
@@ -26,7 +26,7 @@ function typed(title, text, name, yes) {                 // for what cannot be u
   return new Promise(ok => { let v = null; const i = h('input', { maxlength: 40, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' }), go = h('button', { type: 'submit', class: 'btn danger', disabled: true }, yes), same = s => s.trim().normalize('NFKC').toLowerCase(); i.addEventListener('input', () => { go.disabled = same(i.value) !== same(name); });
     const f = h('form', { class: 'stack' }, h('h2', { id: 'askT' }, title), h('p', {}, text), h('label', {}, 'Type ' + name + ' to confirm', i), h('div', { class: 'row' }, h('button', { type: 'button', class: 'btn', onclick: () => askBox.close() }, 'Cancel'), go)); f.addEventListener('submit', e => { e.preventDefault(); if (!go.disabled) { v = i.value; askBox.close(); } }); askBox.replaceChildren(f); askBox.onclose = () => ok(v); askBox.showModal(); i.focus(); });
 }
-function forget() { code = at = to = ''; turn++; if (askBox.open) askBox.close(); try { sessionStorage.removeItem(KEY); } catch (_) {} }
+function forget() { code = at = to = ''; here = null; old = false; turn++; if (askBox.open) askBox.close(); try { sessionStorage.removeItem(KEY); } catch (_) {} }
 const toGame = () => h('a', { class: 'btn', href: '/' }, 'To the game');
 
 /* ---------- the door ---------- */
@@ -36,7 +36,7 @@ function door(msg) {
   const f = h('form', { class: 'card' }, h('h2', {}, 'Admin panel'), h('p', {}, 'Only for Ary and Takku.'), h('label', { for: 'code' }, 'Admin code', h('span', { class: 'pw' }, i, see)), say, h('div', { class: 'row' }, go, toGame()));
   f.addEventListener('submit', async e => {
     e.preventDefault(); if (go.disabled) return; if (!i.value.trim()) { say.textContent = 'Type the admin code first.'; return; } go.disabled = true; say.textContent = ''; code = i.value.trim();
-    try { const d = await call('home', { hello: true }); try { sessionStorage.setItem(KEY, code); } catch (_) {} tab = 'home'; at = to = 'home '; home(d); } catch (x) { code = ''; go.disabled = false; say.textContent = x.text || 'Something went wrong.'; i.select(); }
+    try { const d = await call('home', { hello: true }); try { sessionStorage.setItem(KEY, code); } catch (_) {} tab = 'home'; at = to = 'home '; here = [tab, TABS.home[1], TABS.home[2]]; home(d); } catch (x) { code = ''; go.disabled = false; say.textContent = x.text || 'Something went wrong.'; i.select(); }
   });
   app.replaceChildren(f); i.focus();
 }
@@ -44,7 +44,7 @@ function door(msg) {
 /* ---------- the frame ---------- */
 const TABS = { home: ['Home', () => call('home'), d => home(d)], players: ['Players', () => call('players', { q: '' }), d => players(d, '')], gifts: ['Gifts', () => call('home'), d => gifts(d)], log: ['History', () => call('log'), d => log(d)] };
 async function go(t, get, draw, id = '') {                // id: which player or report. An answer that comes late never pulls back from what was tapped after it
-  const n = ++turn; let d; to = t + ' ' + id; try { d = await get(); } catch (x) { if (n === turn) to = at; throw x; } if (n === turn) { tab = t; at = to; draw(d); }
+  const n = ++turn, p = t + ' ' + id; let d; to = p; try { d = await get(); } catch (x) { if (n === turn) { to = at; if (old && here && p !== at) go(...here).catch(() => {}); } throw x; } if (n === turn) { tab = t; at = p; here = [t, get, draw, id]; old = false; draw(d); }          // no other page came, so this one stays. When it is old, it is loaded again
 }
 const show = t => go(t, TABS[t][1], TABS[t][2]);
 function frame(...cards) {
@@ -119,8 +119,8 @@ function giftForm(pid, name, done) {                   // pid 'all': everybody
   const form = h('form', { class: 'stack' }, h('div', { class: 'row' }, main.map(m => m[2])), h('details', {}, h('summary', {}, 'Eggs, up to 10 of each'), h('div', { class: 'eggs' }, eggs.map(m => m[2]))), h('label', {}, 'Note, if you like', note), h('div', {}, go));
   form.addEventListener('submit', run(go, async on => {
     const v = val(main), e = val(eggs), w = what(Object.assign({ eggs: e }, v)), now = JSON.stringify([v, e, note.value]), had = sent.has(now), other = sent.size > (had ? 1 : 0); if (!w) { toast('Put something in the gift first.'); return; }
-    if (!(await sure(all ? 'Send to everyone?' : 'Send this gift?', w + (all ? ' for every player who has an ID now.' : ' for ' + name + '.') + (other ? ' Careful: no answer came to the gift before this one, so it may have arrived too. Better cancel, open this page again and look at the gifts that are not opened yet.' : '') + ' Once it is opened you cannot take it back.', 'Send'))) return; if (!had) sent.set(now, rand(8));
-    try { await call('gift', Object.assign({ pid, gid: sent.get(now), eggs: e, note: note.value, sure: true }, v)); } catch (x) { if (!had && x.code !== 'net' && x.code !== 'broken') sent.delete(now); throw x; } if (on()) await done(); toast(all ? 'Sent! Players get it when they next open the game.' : 'Sent!');          // sent: every gift that may be there already, because no answer came or because this page could not be loaded again after it, with its gid. So trying the same again never sends two. Another gift has a gid of its own, or it would only seem to be sent
+    if (!(await sure(all ? 'Send to everyone?' : 'Send this gift?', w + (all ? ' for every player who has an ID now.' : ' for ' + name + '.') + (other ? ' Careful: the gift before this one may have arrived too, although it did not look like it. Better cancel, open this page again and look at the gifts that are not opened yet.' : '') + ' Once it is opened you cannot take it back.', 'Send'))) return; if (!had) sent.set(now, rand(8));
+    try { await call('gift', Object.assign({ pid, gid: sent.get(now), eggs: e, note: note.value, sure: true }, v)); } catch (x) { if (!had && !['net', 'broken', 'full'].includes(x.code)) sent.delete(now); throw x; } if (on()) await done(); toast(all ? 'Sent! Players get it when they next open the game.' : 'Sent!');          // sent: every gift that may be there already, because no answer came, because the database had no room left for the line in the history, or because this page could not be loaded again after it, with its gid. So trying the same again never sends two. Another gift has a gid of its own, or it would only seem to be sent
   })); return form;
 }
 const giftRow = (g, pid, done) => h('li', {}, h('span', {}, h('b', {}, what(g)), g.note ? ' “' + g.note + '”' : '', h('br'), h('span', { class: 'sm' }, 'from ' + g.by + ', open until ' + when(g.until))), btn('Take back', async on => { if (!(await sure('Take it back?', 'Whoever has opened it already keeps it.', 'Take back', true))) return; const r = await call('takeback', { pid, gid: g.id }); if (on()) await done(); toast(r.gone === false ? 'Too late, it was opened already.' : 'Taken back.'); }, 'quiet'));
