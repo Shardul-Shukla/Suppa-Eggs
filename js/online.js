@@ -67,7 +67,7 @@ SUP.makeOnline = g => {
   const left = id => !!id && g.lsGet(OUT) === id, mark = () => (g.lsGet(OUT) || '').split(' '), leaving = id => mark()[0] === id && Math.abs(Date.now() - mark()[1]) < 20000;          // left: has this ID logged out here last? leaving: is another window about to do that in this very moment?
   window.addEventListener('storage', e => { if (e.key === KEY) follow(); });
   function gone(id) {                                    // the ID was deleted, or got a new password on another device, or it has logged out here. Whoever wanted to log out finds the phone empty after it, except when it knows of something the server has not heard
-    if (!me || me.id !== id || follow()) return; g.catchUp(); banOver(); g.lsSet(BAN, ''); if (mark()[0] === id && !g.untold()) { empty(id); return; }
+    if (!me || me.id !== id || follow()) return; g.catchUp(); banOver(); g.lsSet(BAN, ''); if (mark()[0] === id && !g.untold()) { empty(id); return; }          // catchUp: the real game, with all that other windows have left on this phone, also in the middle of watching the tutorial again
     me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); if (dlg.open && q('#meOut, #idOut')) g.openMe(); toast('This device is no longer logged in to your ID');
   }
   async function empty(id) { me = null; g.lsSet(OUT, id); g.lsSet(KEY, ''); g.startOver(); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload(); }          // logged out: this device starts again with nothing. Whoever comes next is asked for their own age
@@ -209,7 +209,7 @@ SUP.makeOnline = g => {
       try { await patient('delete', had ? { password } : {}); } catch (x) {          // asking twice is safe: the server knows for some minutes which login has deleted its ID
         if (x.code === 'auth') { if (b.isConnected) dlg.close(); gone(id); return; } if (!b.isConnected) return; if (x.code === 'needpass') { me.pass = true; keep(); askDelete(); return; } busy(b, false); fail(x); AU.bad(); return;
       }
-      if (me && me.id !== id) return; me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.lsSet(ASKED, g.today()); g.changed(); if (b.isConnected) dlg.close(); toast('Your ID was deleted');
+      if (me && me.id !== id) return; g.catchUp(); me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.lsSet(ASKED, g.today()); g.changed(); if (b.isConnected) dlg.close(); toast('Your ID was deleted');
     });
   }
   async function welcome(isNew) {                         // a new player makes an ID before the first egg. Everybody else without one is asked at the start, when the server answers
