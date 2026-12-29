@@ -1,5 +1,5 @@
 /* Offline support: always try the network first so updates arrive at once, fall back to the saved copy when offline, or when the website has trouble. */
-const CACHE = 'supeggs-v43', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
+const CACHE = 'supeggs-v44', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
 const FILES = ['./', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css', 'js/home.js', 'js/config.js', 'js/characters.js', 'js/outfits.js', 'js/rules.js', 'js/cafe.js', 'js/duel.js', 'js/wheel.js', 'js/voice.js', 'js/friends.js', 'js/bell.js', 'js/online.js', 'js/minigames.js', 'js/game.js', 'vendor/three.min.js',
   'fonts/lilita-one.woff2', 'fonts/nunito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 const saved = q => caches.match(q, { ignoreSearch: true });
