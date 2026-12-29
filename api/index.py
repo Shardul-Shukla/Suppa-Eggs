@@ -1087,7 +1087,7 @@ def op_password(b, ip):
 EC_P, EC_N = 2 ** 256 - 2 ** 224 + 2 ** 192 + 2 ** 96 - 1, 0xffffffff00000000ffffffffffffffffbce6faada7179e84f3b9cac2fc632551
 EC_G = (0x6b17d1f2e12c4247f8bce6e563a440f277037d812deb33a0f4a13945d898c296, 0x4fe342e2fe1a7f9b8ee7eb4a7c0f9e162bce33576b315ececbb6406837bf51f5)
 PUSH_TO = re.compile(r'https://(?:fcm\.googleapis\.com|jmt17\.google\.com|(?:[a-z0-9-]+\.)*push\.apple\.com|(?:[a-z0-9-]+\.)*push\.services\.mozilla\.com|(?:[a-z0-9-]+\.)*notify\.windows\.com)/[!-~]{1,900}')          # the only places this server ever knocks at
-SITE, DEVICES, KNOCKS = 'https://supeggs.vercel.app', 5, 20          # devices per player, and most notifications an hour while the game is closed
+SITE, DEVICES, KNOCKS = 'https://suppaeggs.vercel.app', 5, 20          # devices per player, and most notifications an hour while the game is closed
 KINDS = {'say': (1800, 86400), 'ask': (86400, 86400), 'duel': (60, INVITE), 'gift': (60, 86400), 'call': (20, CALL_RING), 'report': (600, 86400)}          # seconds between two about the same friend, and how long the push service keeps trying
 _signed = {}
 

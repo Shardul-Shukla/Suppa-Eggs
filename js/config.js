@@ -62,7 +62,7 @@ window.SUP = {
     ],
     missionBonusCrumbs: 5,     // for finishing all of them on one day
 
-    siteUrl: 'https://supeggs.vercel.app',     // printed on shared pictures
+    siteUrl: 'https://suppaeggs.vercel.app',     // the address everybody gets, on shared pictures and in invitations. It is also in index.html, js/home.js and api/index.py (SITE), tools/check_server.py finds what was forgotten
 
     // chests won from games. kind and egg are weights
     chest: { kind: { kaudi: 70, egg: 30 }, kaudi: [100, 300], egg: { common: 55, uncommon: 30, rare: 15 } }
