@@ -16,8 +16,8 @@ SUP.makeOnline = g => {
     const who = me, own = who && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === who.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
     try { r = await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op }, op === 'login' || op === 'enter' || op === 'got' ? { kit: 3 } : {}, op === 'login' && own ? Object.assign({ name: me.name }, STORE.old ? { old: STORE.old } : {}) : {}, me ? { id: me.id, secret: me.secret } : {}, data)), signal: stop.signal, keepalive: ['play', 'duel', 'call', 'again', 'out', 'leave'].includes(op) || !!(data && data.off) }); b = await r.json(); }          // keepalive: arrives even when the game is closed in this moment
-    catch (_) { throw { code: 'net', text: 'No connection right now. Please try again.' }; } finally { clearTimeout(t); }
-    if (own && (me !== who || follow())) throw { code: 'late', text: 'Please try again.' };
+    catch (_) { b = null; } finally { clearTimeout(t); }
+    if (own && (me !== who || follow())) throw { code: 'late', text: 'Please try again.' };          // also without an answer: then this window has broken it off itself, because it starts again
     if (b && b.code === 'ban' && own) { g.lsSet(BAN, JSON.stringify({ id: me.id, until: Date.now() + b.secs * 1000, why: String(b.why || '') })); showBan(); } else if (b && b.ok && was) { g.lsSet(BAN, ''); location.reload(); }          // reload: it was ended early, start fresh
     if (b && b.code === 'rules' && own) { me.rules = false; keep(); }
     if (!b || !b.ok) throw { code: (b && b.code) || 'net', text: (b && b.text) || 'No connection right now. Please try again.', ideas: (b && b.ideas) || [] }; return b;
@@ -62,12 +62,12 @@ SUP.makeOnline = g => {
   const sorry = () => toast('Your ID name broke our rules, so it was taken away.', 'New name', askRename);
   function told(mark) { if (!me || !STORE.booted) return; if (mark === 'S') push(true).catch(() => {}); else look().catch(() => {}); }          // another phone with this ID: S, it just logged in and wants to know everything. T, something is new
   const drop = () => { pals.forget(); return bell.drop(); };          // this device has nothing to do with that ID any more: no notifications, and the names of friends go too
-  const otherLogin = () => STORE.lsOk && g.lsGet(KEY) !== null && (loggedIn() || { secret: '' }).secret !== (me ? me.secret : '');          // did another tab of this page log in or out? Then this one saves nothing any more, see saveProgress in game.js. null: somebody has cleared the storage, and that is no other login
+  const otherLogin = () => { const v = loggedIn(); return STORE.lsOk && (!!v || g.lsGet(KEY) === '') && (v ? v.secret : '') !== (me ? me.secret : ''); };          // did another tab of this page log in or out? Then this one saves nothing any more, see saveProgress in game.js. When the storage was cleared, or what is in it cannot be read, nobody did
   const follow = () => { const o = otherLogin(); if (o) location.reload(); return o; };          // it starts again with what is on this phone now
   const left = id => !!id && g.lsGet(OUT) === id, mark = () => (g.lsGet(OUT) || '').split(' '), leaving = id => mark()[0] === id && Math.abs(Date.now() - mark()[1]) < 20000;          // left: has this ID logged out here last? leaving: is another window about to do that in this very moment?
   window.addEventListener('storage', e => { if (e.key === KEY) follow(); });
-  function gone(id) {                                    // the ID was deleted, or got a new password on another device, or it has logged out here. When nobody knows if that has worked, the phone starts empty too, except when it knows of something the server has not heard
-    if (!me || me.id !== id || follow()) return; banOver(); g.lsSet(BAN, ''); if (leaving(id) || mark()[0] === id && !g.untold()) { empty(id); return; }
+  function gone(id) {                                    // the ID was deleted, or got a new password on another device, or it has logged out here. Whoever wanted to log out finds the phone empty after it, except when it knows of something the server has not heard
+    if (!me || me.id !== id || follow()) return; banOver(); g.lsSet(BAN, ''); if (mark()[0] === id && !g.untold()) { empty(id); return; }
     me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); if (dlg.open && q('#meOut, #idOut')) g.openMe(); toast('This device is no longer logged in to your ID');
   }
   async function empty(id) { me = null; g.lsSet(OUT, id); g.lsSet(KEY, ''); g.startOver(); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload(); }          // logged out: this device starts again with nothing. Whoever comes next is asked for their own age
@@ -145,7 +145,7 @@ SUP.makeOnline = g => {
     g.hold(!!must); g.onClose(then); onDlg('#dClose', () => dlg.close()); onDlg('#idLater', () => dlg.close()); onDlg('#idOld', () => askOld(then, must ? () => askNew(first, then, must) : null)); watchName(); seePass(); q('#idName').focus();
     q('#idForm').addEventListener('submit', async e => {
       e.preventDefault(); const b = q('#idGo'); if (b.disabled) return; busy(b, true); calm(); AU.unlock();
-      try { const r = await patient('create', { name: q('#idName').value, password: q('#idPass').value, key: newKey(), rules: true }); if (!b.isConnected) return; if (!g.whole(r.save)) throw { text: 'Something went wrong. Please try again.' }; g.lsSet(NEWKEY, ''); me = Object.assign({ id: r.id, secret: r.secret }, about(r)); up = true; g.hold(false); connect(); g.setClock(r.now); g.takeSave(r.save); AU.reveal(3); dlg.close(); toast('Hello, ' + me.name + '!'); } catch (x) { if (!b.isConnected) return; busy(b, false); fail(x); AU.bad(); }          // left before the answer came: the game on this phone stays. The key is kept, so the same name gives the same ID later
+      try { const r = await patient('create', { name: q('#idName').value, password: q('#idPass').value, key: newKey(), rules: true }); if (!b.isConnected || follow()) return; if (!g.whole(r.save)) throw { text: 'Something went wrong. Please try again.' }; g.lsSet(NEWKEY, ''); me = Object.assign({ id: r.id, secret: r.secret }, about(r)); up = true; g.hold(false); connect(); g.setClock(r.now); g.takeSave(r.save); AU.reveal(3); dlg.close(); toast('Hello, ' + me.name + '!'); } catch (x) { if (!b.isConnected) return; busy(b, false); fail(x); AU.bad(); }          // left before the answer came, or another window has logged in meanwhile: the game on this phone stays. The key is kept, so the same name gives the same ID later
     });
   }
   async function copy(text, b) {
@@ -160,7 +160,8 @@ SUP.makeOnline = g => {
       const v = password.toUpperCase().replace(ABC, ''), old = /^[2-9A-Z]{6}(-[2-9A-Z]{4}){4}$/i.test(password.trim()) && v.length === 22 && { id: v.slice(0, 6), secret: v.slice(6) };          // the secret code from before there were passwords still opens the game
       try {
         if (me) await push(); if (!b.isConnected) return;
-        const r = old ? Object.assign(await call('login', old), old) : await patient('enter', { name, password }), save = r.save; if (!b.isConnected) { if (!old) call('out', { id: r.id, secret: r.secret }).catch(() => {}); return; }          // left before the answer came: this phone stays the way it is, and nobody needs the new code
+        const r = old ? Object.assign(await call('login', old), old) : await patient('enter', { name, password }), save = r.save; let bad = null; if (me) try { await push(); } catch (x) { bad = x; }          // once more: what another window has done for the old ID in the meantime
+        if (bad || !b.isConnected || follow()) { if (!old) call('out', { id: r.id, secret: r.secret }).catch(() => {}); if (bad) throw bad; return; }          // left before the answer came, or another window has logged in meanwhile: this phone stays the way it is, and nobody needs the new code
         if (!g.whole(save)) throw { text: 'This game could not be read. Please try again.' };
         mine = me = Object.assign({ id: r.id, secret: r.secret }, about(r)); up = true; g.hold(false); connect(); g.setClock(r.now); g.takeSave(save); gotBox(r.gifts); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!'); if (was && was.id !== me.id) { call('out', { id: was.id, secret: was.secret }).catch(() => {}); drop(); } if (!me.pass) askPass(() => dlg.close()); else if (me.lost) setTimeout(() => { if (me && me.lost && g.free()) sorry(); }, 2700);
       } catch (x) { if (me === mine) me = was; if (!b.isConnected) return; busy(b, false); fail(x); AU.bad(); }
@@ -194,10 +195,10 @@ SUP.makeOnline = g => {
       const b = e.currentTarget, id = me && me.id, stay = (x, how = '') => { g.lsSet(OUT, how); if (b.isConnected) { busy(b, false); fail(x); AU.bad(); } }; if (!id) return; busy(b, true); g.lsSet(OUT, id + ' 0');          // how: what is known about it now, nothing: this ID is still logged in, 0: it wants to log out, or nobody knows if that has worked
       try { await push(); } catch (x) { if (x.code !== 'late') stay({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); return; }          // late: another window has logged in or out, and this one starts again
       if (!me || me.id !== id) return; if (!b.isConnected) { stay(); return; }          // the login had ended already, see gone(). Or the window was closed meanwhile
-      try { g.lsSet(OUT, id + ' ' + Date.now()); await call('out'); } catch (x) {          // auth: it had worked before, only the answer got lost. late: another window or gone() has seen to it
+      try { g.lsSet(OUT, id + ' ' + Date.now()); await call('out'); } catch (x) {          // late: another window or gone() has seen to it. auth: the login is over already, because this had worked before and only the answer got lost, or because of another phone
         if (x.code === 'nopass') { g.lsSet(OUT, ''); me.pass = false; keep(); askOut(); return; } if (x.code !== 'auth') { if (x.code !== 'late') stay(x, ['net', 'broken', 'full'].includes(x.code) ? id + ' 0' : ''); return; }
       }
-      empty(id);
+      gone(id);
     });
   }
   function askDelete() {
