@@ -2,7 +2,7 @@
    The server is api/index.py. Without it, or without internet, the game plays on alone and nothing here gets in the way.
    g: everything this needs from game.js, see the call of SUP.makeOnline there. */
 (() => { 'use strict';
-const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000, SOON = 20000, REST = 120000, LAZY = 300000, LOOK = 600000, MOST = 200, KEEP = 'supeggs.keep', BAN = 'supeggs.ban', AGE = 'supeggs.age', GROWN = 13;          // AGE: 'ok', or until when somebody is too young for an ID. The age never leaves this phone
+const KEY = 'supeggs.id', ASKED = 'supeggs.idAsked', NEWKEY = 'supeggs.idKey', ABC = /[^23456789ABCDEFGHJKLMNPQRSTUVWXYZ]/g, GAP = 4000, SOON = 20000, REST = 120000, LAZY = 300000, LOOK = 600000, MOST = 200, KEEP = 'supeggs.keep', BAN = 'supeggs.ban', OUT = 'supeggs.out', AGE = 'supeggs.age', GROWN = 13;          // OUT: the ID that logs out on this phone right now, or did so last. A second window may hear of it late and save its game once more, and that is for nobody else. AGE: 'ok', or until when somebody is too young for an ID. The age never leaves this phone
 const esc = s => String(s).replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';'), wait = ms => new Promise(r => setTimeout(r, ms));
 const RULES = '<ol class="rules">' + ['<b>Be kind.</b> No insults, no threats, no bullying.', '<b>Keep private things private.</b> No full name, address, school, phone number or password.', '<b>Nothing sexual, violent or hateful.</b> Also not in names, notes and calls.', '<b>No ads, no selling, no cheating.</b>', '<b>Somebody breaks the rules?</b> Tap Report. Ary and Takku look at it, and may ban or remove the player.'].map(t => '<li>' + t + '</li>').join('') + '</ol>';          // the same five as in privacy.html
 
@@ -10,7 +10,7 @@ SUP.makeOnline = g => {
   const { STORE, openDlg, onDlg, dlg, AU, toast } = g, q = s => dlg.querySelector(s);
   let me = null, up = null, lastPush = 0, lastLook = 0, looking = false, due = 0, dueT = 0, tries = 0, shut = false, line = Promise.resolve();            // me: { id, secret, name, wins, asks: friend requests waiting, free: a new name costs nothing, because another player had this one first or, with lost, because Ary or Takku took it away, rules: said yes to our rules, reports: how many wait in the admin panel }, up: does the server answer, shut: it takes a break, so asking again soon is no use
   try { const v = JSON.parse(g.lsGet(KEY)); if (v && typeof v.id === 'string' && typeof v.secret === 'string') me = { id: v.id, secret: v.secret, name: String(v.name || 'Player'), wins: v.wins | 0, asks: v.asks | 0, free: !!v.free, lost: !!v.lost, rules: !!v.rules, pass: v.pass, boss: !!v.boss, reports: v.reports | 0 }; } catch (_) {}
-  const keep = () => g.lsSet(KEY, JSON.stringify(me));
+  const keep = () => { if (!g.lsSet(KEY, JSON.stringify(me))) STORE.lsOk = false; };
   async function call(op, data, ms) {                    // gives the answer, or throws { code, text }. code 'net' means no connection, 'late' that this device has another ID or none by now, so the answer is for nobody
     const who = me, own = who && op !== 'enter' && op !== 'create' && (!data || !data.id || data.id === who.id), was = own && ban(); if (was && op !== 'login') throw { code: 'ban', text: 'This ID is banned right now.' };          // nothing else is asked until it is over
     const stop = new AbortController(), t = setTimeout(() => stop.abort(), ms || 9000); let r, b = null;
@@ -55,17 +55,19 @@ SUP.makeOnline = g => {
   }
   async function look(all) {                             // how does the game stand on the server, and is there a present? all: also what is new from friends, so the first beat need not ask again
     lastLook = Date.now(); looking = !!all; const id = me.id, rev = STORE.rev; let r; try { r = await call('login', all ? { beat: true } : {}); } catch (e) { if (e.code === 'auth') gone(id); throw e; } finally { looking = false; } if (!me || me.id !== id) return;
-    up = true; STORE.failed = false; const took = r.lost && !me.lost; Object.assign(me, about(r)); keep(); g.changed(); if (took) sorry(); g.setClock(r.now); g.remote(r.save, STORE.rev === rev); gotBox(r.gifts); if (r.beat) pals.had(r.beat); soon(true);
+    if (left(id) && !otherLogin()) g.lsSet(OUT, ''); up = true; STORE.failed = false; const took = r.lost && !me.lost; Object.assign(me, about(r)); keep(); g.changed(); if (took) sorry(); g.setClock(r.now); g.remote(r.save, STORE.rev === rev); gotBox(r.gifts); if (r.beat) pals.had(r.beat); soon(true);
   }
   const about = r => ({ name: r.name, wins: r.wins | 0, asks: r.asks | 0, free: !!r.free, lost: !!r.lost, rules: !!r.rules, pass: !!r.pass, boss: !!r.boss, reports: r.reports | 0 });
   const sorry = () => toast('Your ID name broke our rules, so it was taken away.', 'New name', askRename);
   function told(mark) { if (!me || !STORE.booted) return; if (mark === 'S') push(true).catch(() => {}); else look().catch(() => {}); }          // another phone with this ID: S, it just logged in and wants to know everything. T, something is new
   const drop = () => { pals.forget(); return bell.drop(); };          // this device has nothing to do with that ID any more: no notifications, and the names of friends go too
-  const otherLogin = () => { let v = null; try { v = JSON.parse(g.lsGet(KEY)); } catch (_) {} return STORE.lsOk && (v && v.secret || '') !== (me ? me.secret : ''); };          // did another tab of this page log in or out? Then this one starts again with what is on this phone now
+  const otherLogin = () => { let v = null; try { v = JSON.parse(g.lsGet(KEY)); } catch (_) {} return STORE.lsOk && (v && v.secret || '') !== (me ? me.secret : ''); };          // did another tab of this page log in or out? Then this one starts again with what is on this phone now, and until then it saves nothing, see saveProgress in game.js
+  const left = id => !!id && g.lsGet(OUT) === id;
   window.addEventListener('storage', e => { if (e.key === KEY && otherLogin()) location.reload(); });
-  function gone(id) { if (!me || me.id !== id) return; if (otherLogin()) { location.reload(); return; } me = null; banOver(); g.lsSet(BAN, ''); drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); toast('This device is no longer logged in to your ID'); }      // the ID was deleted, or got a new password on another device
-  function connect() { STORE.uid = me.id; tries = 0; lastLook = Date.now(); keep(); g.changed(); }          // the game of this ID comes right after it, see takeSave
+  function gone(id) { if (!me || me.id !== id) return; if (otherLogin()) { location.reload(); return; } me = null; banOver(); g.lsSet(BAN, ''); drop(); g.lsSet(KEY, ''); if (left(id)) { g.startOver(); location.reload(); return; } g.alone(); g.changed(); toast('This device is no longer logged in to your ID'); }      // the ID was deleted, or got a new password on another device. left: another window is logging out in this very moment
+  function connect() { STORE.uid = me.id; tries = 0; lastLook = Date.now(); keep(); g.lsSet(OUT, ''); g.changed(); }          // the game of this ID comes right after it, see takeSave
   document.addEventListener('visibilitychange', () => {
+    if (!document.hidden && otherLogin()) { location.reload(); return; }          // it slept while another window logged in or out
     if (!me || !STORE.booted) return; if (document.hidden) push().catch(() => {}); else if (Date.now() - lastLook > LOOK) look(true).catch(() => {}); else soon(true);
   });
   window.addEventListener('online', () => { tries = 0; due = 0; soon(true, true); });
@@ -185,8 +187,8 @@ SUP.makeOnline = g => {
     onDlg('#idOut', async e => {
       const b = e.currentTarget, id = me && me.id, stay = x => { if (b.isConnected) { busy(b, false); fail(x); AU.bad(); } }; if (!id) return; busy(b, true);
       try { await push(); } catch (_) { stay({ text: 'Your game could not be saved online just now, so you are still logged in. Please try again.' }); return; } if (me && me.id !== id || !b.isConnected) return;
-      if (me) try { await call('out'); } catch (x) { if (x.code === 'nopass') { me.pass = false; keep(); askOut(); return; } if (x.code !== 'auth') { stay(x); return; } }          // auth: it had worked before, only the answer got lost
-      me = null; g.startOver(); g.lsSet(KEY, ''); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload();          // whoever comes next is asked for their own age
+      if (me) try { g.lsSet(OUT, id); await call('out'); } catch (x) { if (x.code === 'nopass') { me.pass = false; keep(); askOut(); return; } if (x.code !== 'auth') { stay(x); return; } }          // auth: it had worked before, only the answer got lost
+      me = null; g.lsSet(OUT, id); g.lsSet(KEY, ''); g.startOver(); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload();          // whoever comes next is asked for their own age
     });
   }
   function askDelete() {
@@ -312,6 +314,6 @@ SUP.makeOnline = g => {
 
   const bell = SUP.makeBell(g, { me: () => me, call }), pals = SUP.makeFriends(g, { bell, me: () => me, call, gone, fail, busy, keep, esc, invite, accept, askNew, agree, ready, told, sendGift, looks: () => looking });
   showBan();
-  return { me: () => me, pals, ready, push, soon, look, told, welcome, askKeep, askNew, askOld, askRename, askRules, askDelete, askOut, askPass, young, copy, lobby, after, esc, call };
+  return { me: () => me, left, moved: otherLogin, pals, ready, push, soon, look, told, welcome, askKeep, askNew, askOld, askRename, askRules, askDelete, askOut, askPass, young, copy, lobby, after, esc, call };
 };
 })();

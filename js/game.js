@@ -736,7 +736,7 @@ function act(a) {                                     // the only way to change 
   saveProgress(); return r;
 }
 const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo, more: STORE.more, done: STORE.done, base: newest() } : {});
-function saveProgress() { if (SHOW) return; const raw = JSON.stringify(docNow()); STORE.lsOk = lsSet(SAVE_KEY, raw); if (STORE.lsOk) STORE.raw = raw; STORE.less = false; renderSaveNote(); }
+function saveProgress() { if (SHOW || NET.moved()) return; const raw = JSON.stringify(docNow()); STORE.lsOk = lsSet(SAVE_KEY, raw); if (STORE.lsOk) STORE.raw = raw; STORE.less = false; renderSaveNote(); }          // moved: another window has logged in or out, so the game on this phone is not the one of this window any more. It starts again in a moment
 function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.hearts(n); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
 const same = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]));
 const shown = d => [d.inv, d.w, Object.assign({}, d.x, { wAt: 0, dAt: 0, nets: 0, got: 0 }), d.c.jobs, d.c.sum, d.found, d.p.nest, d.p.nextAt, d.p.day, d.p.opened];          // the parts a player can see
@@ -768,7 +768,8 @@ function renderSaveNote() {
 }
 async function bootProgress() {                       // ready once a game is in place: from this device at once, from the server, or a new one
   try { localStorage.setItem('supeggs.probe', '1'); localStorage.removeItem('supeggs.probe'); } catch (_) { STORE.lsOk = false; }
-  let d = null; try { d = JSON.parse(lsGet(SAVE_KEY)); } catch (_) {} const good = RU.whole(d), old = !good && d && d.v === 1 && Number.isInteger(d.rev) && d.inv && typeof d.inv === 'object' ? d : null, m = NET.me();
+  let d = null; try { d = JSON.parse(lsGet(SAVE_KEY)); } catch (_) {} if (d && !NET.me() && NET.left(d.uid)) d = null;          // left: another window saved the game once more after this ID had logged out here
+  const good = RU.whole(d), old = !good && d && d.v === 1 && Number.isInteger(d.rev) && d.inv && typeof d.inv === 'object' ? d : null, m = NET.me();
   if (good && Number.isFinite(d.off)) clockOffset = d.off;
   if (m) {
     STORE.uid = m.id;
