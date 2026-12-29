@@ -1552,7 +1552,7 @@ function installHelp() {
     : had ? '<p>The new icon starts with a new game. Create your ID there, then you can play it on any phone.</p>' : '';
   openDlg('Install SupEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SupEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
     ? '<li>Tap the <b>Share</b> button of your browser, the square with an arrow. If you cannot see it, tap the three dots first.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>'
-    : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + CFG.siteUrl.replace('https://', '') + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
+    : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + location.host + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
   onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp));
 }
 window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); installEvt = e; $('#installBtn').hidden = false; fitBar(); });
