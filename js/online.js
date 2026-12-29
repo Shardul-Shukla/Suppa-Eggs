@@ -67,7 +67,7 @@ SUP.makeOnline = g => {
   const left = id => !!id && g.lsGet(OUT) === id, mark = () => (g.lsGet(OUT) || '').split(' '), leaving = id => mark()[0] === id && Math.abs(Date.now() - mark()[1]) < 20000;          // left: has this ID logged out here last? leaving: is another window about to do that in this very moment?
   window.addEventListener('storage', e => { if (e.key === KEY) follow(); });
   function gone(id) {                                    // the ID was deleted, or got a new password on another device, or it has logged out here. Whoever wanted to log out finds the phone empty after it, except when it knows of something the server has not heard
-    if (!me || me.id !== id || follow()) return; banOver(); g.lsSet(BAN, ''); if (mark()[0] === id && !g.untold()) { empty(id); return; }
+    if (!me || me.id !== id || follow()) return; g.catchUp(); banOver(); g.lsSet(BAN, ''); if (mark()[0] === id && !g.untold()) { empty(id); return; }
     me = null; drop(); g.lsSet(KEY, ''); g.alone(); g.changed(); if (dlg.open && q('#meOut, #idOut')) g.openMe(); toast('This device is no longer logged in to your ID');
   }
   async function empty(id) { me = null; g.lsSet(OUT, id); g.lsSet(KEY, ''); g.startOver(); g.lsSet(ASKED, ''); if (old()) g.lsSet(AGE, ''); await drop(); location.reload(); }          // logged out: this device starts again with nothing. Whoever comes next is asked for their own age
@@ -162,8 +162,8 @@ SUP.makeOnline = g => {
         if (me) await push(); if (!b.isConnected) return;
         const r = old ? Object.assign(await call('login', old), old) : await patient('enter', { name, password }), save = r.save; let bad = null; if (me) try { await push(); } catch (x) { bad = x; }          // once more: what another window has done for the old ID in the meantime
         if (bad || !b.isConnected || follow()) { if (!old) call('out', { id: r.id, secret: r.secret }).catch(() => {}); if (bad) throw bad; return; }          // left before the answer came, or another window has logged in meanwhile: this phone stays the way it is, and nobody needs the new code
-        if (!g.whole(save)) throw { text: 'This game could not be read. Please try again.' };
-        mine = me = Object.assign({ id: r.id, secret: r.secret }, about(r)); up = true; g.hold(false); connect(); g.setClock(r.now); g.takeSave(save); gotBox(r.gifts); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!'); if (was && was.id !== me.id) { call('out', { id: was.id, secret: was.secret }).catch(() => {}); drop(); } if (!me.pass) askPass(() => dlg.close()); else if (me.lost) setTimeout(() => { if (me && me.lost && g.free()) sorry(); }, 2700);
+        if (!g.whole(save)) throw { text: 'This game could not be read. Please try again.' }; const last = me && me.id === r.id && (STORE.pending || STORE.base);          // logged in once more with the same ID: what was just told is in a newer save than the one that came with the login
+        mine = me = Object.assign({ id: r.id, secret: r.secret }, about(r)); up = true; g.hold(false); connect(); g.setClock(r.now); g.takeSave(last && last.rev > save.rev ? last : save); gotBox(r.gifts); AU.reveal(3); dlg.close(); toast('Welcome back, ' + me.name + '!'); if (was && was.id !== me.id) { call('out', { id: was.id, secret: was.secret }).catch(() => {}); drop(); } if (!me.pass) askPass(() => dlg.close()); else if (me.lost) setTimeout(() => { if (me && me.lost && g.free()) sorry(); }, 2700);
       } catch (x) { if (me === mine) me = was; if (!b.isConnected) return; busy(b, false); fail(x); AU.bad(); }
     });
   }
