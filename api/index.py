@@ -1613,6 +1613,12 @@ def start_duel(a, z, room=''):
 def take_back(d, *who): db(['HSET', 'p:' + d, 'e', 1], ['HSET', 'p:' + d, 'off', 1], ['EXPIRE', 'p:' + d, DUEL_LIFE], ['DEL', 'd:' + d, *['m:' + p['id'] for p in who]])          # off: somebody may have seen the duel already, and then it is remembered in _duels. op_duel reads p: every time. e: it is over, and it comes before the calls go
 
 
+def hang_up(d, *who):
+    """Takes the calls to a duel away that is over. Whoever was called to a newer one in this very moment keeps that call."""
+    for p, x in zip(who, db(*[['GETDEL', 'm:' + p] for p in who])):
+        if x and x not in (d, '-' + d): db(['SET', 'm:' + p, x, 'NX', 'EX', 60])
+
+
 def ticket(b, u, save):
     return {'id': u['id'], 'name': u['name'], 'lv': level(save), 'team': make_team(b.get('team'), save), 't': now()}
 
@@ -1728,7 +1734,10 @@ def op_duel(b, ip):
     if picks.get('off'): raise Oops('gone', 'This duel is over.', 404)          # see take_back()
     t = now(); st = play_out(m, picks, t); put = []
     if not st['over']:
-        if call == d and db(['SET', 'm:' + pid, '-' + d, 'EX', 60], ['HGET', 'p:' + d, 'e'])[1]: db(['DEL', 'm:' + pid])          # -: the call has reached this player. Until the duel is over nobody else can take them, see start_duel(). HGET: it ended in this very moment
+        if call == d:          # -: the call has reached this player. Until the duel is over nobody else can take them, see start_duel()
+            was, _, over = db(['GET', 'm:' + pid], ['SET', 'm:' + pid, '-' + d, 'EX', 60], ['HGET', 'p:' + d, 'e'], whole=True)
+            if was not in (d, '-' + d): db(['SET', 'm:' + pid, was, 'EX', 60] if was else ['DEL', 'm:' + pid])          # this answer took so long that the duel is over and a newer one has called them
+            elif over: hang_up(d, pid)
         put = [(k, {'c': c, 'h': False, 't': t, 'auto': 1}) for k, c in st['late']]
         if b.get('quit'): put.append(('x%d' % me, 1))
         elif 'card' in b and b.get('round') == st['n'] and not st['got'][me] and not any(k == '%d%d' % (st['n'], me) for k, _ in put):
@@ -1745,8 +1754,8 @@ def op_duel(b, ip):
         first, *R = [0, *db(*R)] if picks.get('e') else db(['HSETNX', 'p:' + d, 'e', 1], *R, ['SET', 'e:' + d, 1, 'EX', DUEL_LIFE], ['INCR', 'w:' + win], ['INCR', k], ['EXPIRE', k, 40 * 86400])          # the mark and the counting go together, so a win is never forgotten
         out.update(won=st['wins'][me] == 2, left='foe' if st['gone'] == foe else 'me' if st['gone'] == me else '', rel=next((w for w, y in zip(('friend', 'asked', 'sent'), R) if y), ''))
         if first or call == d:          # both can be found again. But whoever has not looked at this duel yet keeps the call, and hears of it also when the other one has left already
-            ks = ['m:' + p['id'] for p in m['p']]; old = [x for x, v in zip(ks, db(['MGET', *ks])[0]) if v == '-' + d or v == d and x == 'm:' + pid]
-            if old: db(['DEL'] + old)
+            ids = [p['id'] for p in m['p']]; old = [p for p, v in zip(ids, db(['MGET', *['m:' + p for p in ids]])[0]) if v == '-' + d or v == d and p == pid]
+            if old: hang_up(d, *old)
         if not first and not picks.get('e'): db(['DECR', 'w:' + win], ['DECR', k])          # the other side was faster by a moment, so it was counted already
     else: out.update(chosen=bool(st['got'][me]), ready=bool(st['got'][foe]), secs=max(0, math.ceil(st['ends'][me] - now())))
     return out
