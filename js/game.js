@@ -722,8 +722,9 @@ const SAVE_KEY = 'supeggs.save.v1', SOUND_KEY = 'supeggs.sound';
 const lsGet = k => { try { return localStorage.getItem(k); } catch (_) { return null; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); return true; } catch (_) { return false; } };
 const newLog = (phone = RU.code(3), used = {}) => { let log; do log = phone.slice(0, 3) + RU.code(3); while (log in used); return { log, at: 0, acts: [] }; };          // the first three letters of its name stay the same on this phone, see LOGS in api/index.py
-const STORE = { uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, base: null, todo: newLog(), more: [], raw: '', less: false };      // base: the server's save this game is built on, rev: its number. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not. more: the same from other windows and from the last visit, until the server has heard everything. raw: the save on this phone as this window wrote or read it last, less: something is missing in it
-const lists = () => [STORE.todo, ...STORE.more], endOf = T => T.at + T.acts.length, newest = () => STORE.pending || STORE.base, asText = JSON.stringify;
+const noLists = () => ({ todo: newLog(), more: [], done: {} }), DONE = 300;
+const STORE = Object.assign({ uid: null, rev: 0, booted: false, lsOk: true, failed: false, pending: null, old: null, base: null, raw: '', less: false }, noLists());      // base: the server's save this game is built on, rev: its number. pending: a newer one that waits for a quiet moment. old: the last save from before version 37. todo: at things were heard by the server, acts it has not. more: the same from other windows and from the last visit, until the server has heard everything. done: how much of each list of this phone it has heard, for the last DONE lists. The server itself forgets them much sooner, and a window that slept for long may still have something of an old one. raw: the save on this phone as this window wrote or read it last, less: something is missing in it
+const lists = () => [STORE.todo, ...STORE.more], endOf = T => T.at + T.acts.length, newest = () => STORE.pending || STORE.base, asText = JSON.stringify, heardOf = (s, log) => Math.max(s.logs[log] || 0, STORE.done[log] || 0);
 const listsOf = d => [d.todo].concat(d.more).filter(T => T && typeof T.log === 'string' && Number.isInteger(T.at) && Array.isArray(T.acts));          // the lists in a save on this phone
 const baseOf = d => (RU.whole(d.base) ? d.base : Object.assign(Object.fromEntries(['v', 'rev', ...RU.PARTS].map(k => [k, d[k]])), { has: Object.fromEntries(listsOf(d).map(T => [T.log, endOf(T)])) }));          // the server's save in it. Before version 41 there was only the game as it stood. Then this goes on from there, and has says how much of which list is in it already
 let SHOW = null;                                      // the real game of this player, while a pretend one takes its place for the tutorial (startShow). As long as it rests here nothing is saved, told to the server or taken from it
@@ -734,13 +735,14 @@ function act(a) {                                     // the only way to change 
   if (STORE.uid) { STORE.todo.acts.push(Object.assign({}, a, { t })); NET.soon(BIG.includes(a.a), low()); } else { STORE.rev++; RU.fill(D); }
   saveProgress(); return r;
 }
-const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo, more: STORE.more, base: newest() } : {});
+const docNow = () => Object.assign({}, D, { rev: STORE.rev, uid: STORE.uid, off: clockOffset, savedAt: Date.now() }, STORE.uid ? { todo: STORE.todo, more: STORE.more, done: STORE.done, base: newest() } : {});
 function saveProgress() { if (SHOW) return; const raw = JSON.stringify(docNow()); STORE.lsOk = lsSet(SAVE_KEY, raw); if (STORE.lsOk) STORE.raw = raw; STORE.less = false; renderSaveNote(); }
 function put(s) { const n = JSON.parse(JSON.stringify(s)); RU.hearts(n); RU.PARTS.forEach(k => { const o = D[k]; Object.keys(o).forEach(i => delete o[i]); Object.assign(o, n[k]); }); }
 const same = (a, b) => a === b || !!a && !!b && typeof a === 'object' && typeof b === 'object' && Array.isArray(a) === Array.isArray(b) && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(k => same(a[k], b[k]));
 const shown = d => [d.inv, d.w, Object.assign({}, d.x, { wAt: 0, dAt: 0, nets: 0, got: 0 }), d.c.jobs, d.c.sum, d.found, d.p.nest, d.p.nextAt, d.p.day, d.p.opened];          // the parts a player can see
-function heard(s) {                                   // what is in this save of the server does not have to be told again
-  lists().forEach(T => { const n = (s.logs[T.log] || 0) - T.at; if (n > 0) { T.acts.splice(0, n); T.at += n; } }); for (let i = STORE.more.length; i--;) if (!STORE.more[i].acts.length) STORE.more.splice(i, 1);
+function heard(s) {                                   // what is in this save of the server does not have to be told again, and what the server had heard before that
+  lists().forEach(T => { const n = heardOf(s, T.log) - T.at; if (n > 0) { T.acts.splice(0, n); T.at += n; } if (T.at) { delete STORE.done[T.log]; STORE.done[T.log] = T.at; } }); Object.keys(STORE.done).slice(0, -DONE).forEach(k => delete STORE.done[k]);
+  for (let i = STORE.more.length; i--;) if (!STORE.more[i].acts.length) STORE.more.splice(i, 1);
 }
 function inOrder(has = {}) {                          // everything the server has not heard of, from all windows, in the order it was done: [its list, the thing]. has: how much of which list to leave out
   const L = lists().map(T => ({ T, i: Math.max(0, (has[T.log] || 0) - T.at) })), out = [];
@@ -756,8 +758,8 @@ function adoptPending(refresh) {                      // takes the save that is 
   if (SHOW) return false; elsewhere(); const s = STORE.pending; STORE.pending = null; if (!s || s.rev < STORE.rev) return false; const was = JSON.parse(JSON.stringify(D)); put(s); STORE.rev = s.rev;
   if (STORE.uid) { STORE.base = s; heard(s); inOrder(s.has).forEach(([, a]) => RU.run(D, a, a.t)); } RU.arrive(D, nowMs()); saveProgress(); if (same(shown(was), shown(D))) return false; if (refresh) { refreshAll(); renderMe(); } return true;
 }
-function takeSave(s) { SHOW = null; Object.assign(STORE, { pending: null, old: null, base: s, rev: s.rev, todo: newLog(), more: [] }); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
-function alone() { Object.assign(STORE, { uid: null, pending: null, failed: false, base: null, todo: newLog(), more: [] }); RU.fill(D); if (STORE.booted) saveProgress(); }      // no ID any more: this device goes on by itself
+function takeSave(s) { SHOW = null; Object.assign(STORE, { pending: null, old: null, base: s, rev: s.rev }, noLists()); put(s); RU.arrive(D, nowMs()); saveProgress(); refreshAll(); renderMe(); if (!guideOn()) setTab('cafe'); }      // the game of an ID that was just made, or came to this device
+function alone() { Object.assign(STORE, { uid: null, pending: null, failed: false, base: null }, noLists()); RU.fill(D); if (STORE.booted) saveProgress(); }      // no ID any more: this device goes on by itself
 function setClock(server) { const n = server - Date.now(); if (Math.abs(n - clockOffset) > 1500) clockOffset = Math.abs(n) > 1500 ? n : 0; }
 function renderSaveNote() {
   const el = $('#saveNote'); if (!el) return;
@@ -771,7 +773,7 @@ async function bootProgress() {                       // ready once a game is in
   if (m) {
     STORE.uid = m.id;
     if (good && d.uid === m.id) {                      // what the last visit left behind goes to the lists of other windows, because one of them may still be open
-      const s = baseOf(d), L = listsOf(d); Object.assign(STORE, { base: s, pending: s, rev: s.rev, todo: newLog(L.length ? L[0].log : undefined, Object.assign({}, s.logs, ...L.map(T => ({ [T.log]: 1 })))), booted: true }); adoptPending(false); NET.look(true).catch(() => {}); return;
+      const s = baseOf(d), L = listsOf(d); Object.assign(STORE, { base: s, pending: s, rev: s.rev, todo: newLog(L.length ? L[0].log : undefined, Object.assign({}, s.logs, d.done, ...L.map(T => ({ [T.log]: 1 })))), booted: true }); adoptPending(false); NET.look(true).catch(() => {}); return;
     }
     if (old && (!old.uid || old.uid === m.id)) STORE.old = old;
     const note = setTimeout(() => { $('#loading').textContent = 'Waiting for the internet. Your game is safe.'; }, 5000);
@@ -784,15 +786,16 @@ async function bootProgress() {                       // ready once a game is in
 function elsewhere(raw = lsGet(SAVE_KEY)) {           // has another window of this page gone on with the game? This one looks before it saves anything, so nothing gets lost that only one of them knows of. raw: a save of any window
   if (SHOW || !STORE.booted || !raw || raw === STORE.raw) return; STORE.raw = raw; let d = null; try { d = JSON.parse(raw); } catch (_) {} if (!RU.whole(d) || (d.uid || null) !== STORE.uid) return;
   if (!STORE.uid) { if (d.rev > STORE.rev && !(STORE.pending && STORE.pending.rev > d.rev)) STORE.pending = d; return; }
-  if (Number.isFinite(d.off)) clockOffset = d.off; const s = baseOf(d), L = listsOf(d), ends = {}; L.forEach(O => { ends[O.log] = endOf(O); }); if (!newest() || s.rev > newest().rev) STORE.pending = s;          // off: one clock for all windows, or their things would not be in the right order
+  if (Number.isFinite(d.off)) clockOffset = d.off; const s = baseOf(d), L = listsOf(d), ends = {}; L.forEach(O => { ends[O.log] = endOf(O); }); Object.entries(d.done || {}).concat(L.map(O => [O.log, O.at])).forEach(([k, n]) => { if (Number.isInteger(n) && n > (STORE.done[k] || 0)) STORE.done[k] = n; }); if (!newest() || s.rev > newest().rev) STORE.pending = s;          // off: one clock for all windows, or their things would not be in the right order
   const news = L.filter(takeIn).length > 0; heard(newest()); if (news && !STORE.pending) STORE.pending = STORE.base; STORE.less = lists().some(T => T.acts.length && !(ends[T.log] >= endOf(T)));
 }
 function takeIn(O) {                                  // O: a list as another window knows it. This one takes over what it did not know of, and says if there was anything. A list only grows at its end, and at its front only goes away what the server has heard, so the two always fit together
-  if (!O.acts.length || endOf(O) <= (newest().logs[O.log] || 0)) return false; const T = lists().find(T => T.log === O.log); if (!T) { STORE.more.push({ log: O.log, at: O.at, acts: O.acts }); return true; }
+  if (!O.acts.length || endOf(O) <= heardOf(newest(), O.log)) return false; const T = lists().find(T => T.log === O.log); if (!T) { STORE.more.push({ log: O.log, at: O.at, acts: O.acts }); return true; }
   const at = Math.max(T.at, O.at), a = T.acts.slice(at - T.at), b = O.acts.slice(at - O.at); let k = 0; while (k < a.length && k < b.length && asText(a[k]) === asText(b[k])) k++; Object.assign(T, { at, acts: a }); if (k === b.length) return false;
-  if (T === STORE.todo) { STORE.todo = Object.assign(newLog(T.log, Object.assign({ [T.log]: 1 }, newest().logs)), { acts: a.slice(k) }); STORE.more.push(T); } T.acts = b; return true;          // a window with version 40 went on with my list. Then it is theirs from now on, and I begin a new one
+  if (T === STORE.todo) { STORE.todo = Object.assign(newLog(T.log, Object.assign({ [T.log]: 1 }, STORE.done, newest().logs)), { acts: a.slice(k) }); STORE.more.push(T); } T.acts = b; return true;          // a window with version 40 went on with my list. Then it is theirs from now on, and I begin a new one
 }
-window.addEventListener('storage', e => { if (e.key !== SAVE_KEY) return; elsewhere(e.newValue); elsewhere(); if (STORE.pending && idleNow()) adoptPending(true); if (STORE.less) saveProgress(); });          // less: two windows saved in the same moment, and the other one did not know yet what was done here
+const others = raw => { elsewhere(raw); elsewhere(); if (STORE.pending && idleNow()) adoptPending(true); if (STORE.less) saveProgress(); };          // less: two windows saved in the same moment, and the other one did not know yet what was done here
+window.addEventListener('storage', e => { if (e.key === SAVE_KEY) others(e.newValue); }); document.addEventListener('visibilitychange', () => { if (!document.hidden) others(); });          // whoever comes back looks too, because a window that slept may never hear of it
 /* ---------- ceremony state ---------- */
 const RM = window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches;
 const S = { st: 'foil', nest: false, step: 0, rar: 'common', preview: false, peel: 0, peelT: 0, hits: 0, nb: 1, spots: [], lock: false, next: null, calm: 0, knocks: 0, t: 0, shake: 0, sq: 0, sqv: 0, kick: 0, crk: 0, yaw: 0, yawV: 0, cyaw: 0, cyawV: 0, drag: null, anim: null, ch: null, isNew: false,
@@ -1609,7 +1612,7 @@ $('#resetBtn').addEventListener('click', e => {           // two taps, because t
 /* ---------- online: see online.js ---------- */
 const NET = SUP.makeOnline({ STORE, lsGet, lsSet, AU, buzz, toast, dlg, openDlg, onDlg, endGame, remote, nextUp, untold: () => lists().some(T => T.acts.length), setClock, takeSave, alone, renderSaveNote, afterChange, whole: RU.whole, openMe, today, siteUrl: CFG.siteUrl, egg: eggSvg('plain'), ids: t => t.map(c => c.id), level: myLevel, progress: () => Object.keys(FOUND).length > 0,
   onClose: f => { dlgDone = f || null; }, setStop: f => { stopGame = f; }, visitor: t => startDuel(t), netDuel: (net, team, left) => startDuel(team, net, left), changed: () => { renderSaveNote(); const m = NET.me(), b = $('#meBtn'), on = !!m && (m.free || m.pass === false || m.reports > 0); NET.pals.paint(); b.classList.toggle('news', on); b.title = !on ? '' : m.free ? 'You can pick a new name' : m.pass === false ? 'Choose a password' : 'There are new reports'; },
-  startOver: () => { SHOW = null; Object.assign(STORE, { rev: 0, uid: null, pending: null, base: null, todo: newLog(), more: [] }); put(RU.newGame(nowMs())); saveProgress(); },          // after logging out: an empty game
+  startOver: () => { SHOW = null; Object.assign(STORE, { rev: 0, uid: null, pending: null, base: null }, noLists()); put(RU.newGame(nowMs())); saveProgress(); },          // after logging out: an empty game
   pickFor: (go, label) => pickTeam(true, go, label), mayDuel: () => (!isOpen('online') ? 'Duels with friends open at level ' + PL.unlock.online + '.' : Object.keys(FOUND).length < 3 ? 'Meet 3 characters first, then you can duel.' : ''), cards: () => Object.keys(FOUND).length, free: () => !dlg.open && !asking && !guideOn() && !stageEl.classList.contains('popup'),          // free: nothing is going on that an invitation would interrupt
   eggSvg, rars: RAR, has: id => X.got.includes(id), mayGive: () => STORE.booted && !STORE.pending && !dlg.open && !asking && !guideOn() && idleNow(),
   pic: id => (CH[id] ? { name: CH[id].name, pic: shot(CH[id], true) } : null),

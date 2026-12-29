@@ -47,7 +47,7 @@ SUP.makeOnline = g => {
   }
   function push(hand) { const p = line.then(() => tell(hand)); line = p.catch(() => {}); return p; }          // one after the other. Fails when the server did not hear everything
   async function tell(hand) {
-    const id = me && me.id, M = STORE.more; clearTimeout(dueT); due = 0; let busy = 0;          // M: as long as this is the same, it is still the same game
+    const id = me && me.id, M = STORE.more, slept = due && Date.now() - due > 5000; clearTimeout(dueT); due = 0; let busy = 0; if (slept) await wait(1000);          // M: as long as this is the same, it is still the same game. slept: this should have been told long ago, so the window was asleep, and first it has to hear what other windows have done and told since
     while (me && me.id === id && STORE.booted && STORE.more === M) {
       const x = g.nextUp(MOST); if (!x) return; lastPush = Date.now(); const rev = STORE.rev; try { const r = await call('play', Object.assign({ log: x.log, at: x.at, acts: x.acts }, hand ? { hand } : {})); if (!me || me.id !== id || STORE.more !== M) return; tries = 0; STORE.failed = false; g.setClock(r.now); g.remote(r.save, STORE.rev === rev); if (x.T.at === x.at) throw { code: 'broken', text: 'Something went wrong. Please try again.' }; }
       catch (e) { if (!me || me.id !== id) return; if (e.code === 'auth') { gone(id); return; } if (e.code === 'busy' && busy++ < 4) { await wait(500); continue; } tries = Math.min(tries + 1, 6); shut = e.code === 'full'; STORE.failed = e.code !== 'busy'; g.renderSaveNote(); soon(); throw e; }
@@ -216,7 +216,7 @@ SUP.makeOnline = g => {
 
   /* ---------- finding somebody to duel ---------- */
   let turn = 0, quit = null, pending = Promise.resolve();          // turn: goes up with every new screen, so an old search stops by itself. quit: ends the waiting on the screen, and the server hears it, so nobody is sent to a player who has gone. pending: done once the server has answered everything about duels that was sent so far
-  const track = p => { pending = Promise.all([pending, p.catch(() => {})]); return p; }, giveUp = duel => { track(call('duel', { duel, quit: true })); }, leave = room => { track(call('leave', { room }).then(r => { if (r.duel) giveUp(r.duel); })); };          // leave: a duel that began in this moment is given up
+  const track = p => { pending = Promise.all([pending, p.catch(() => {})]).then(() => {}); return p; }, giveUp = duel => { track(call('duel', { duel, quit: true })); }, leave = room => { track(call('leave', { room }).then(r => { if (r.duel) giveUp(r.duel); })); };          // leave: a duel that began in this moment is given up
   async function settled(n) { for (let p; p !== pending;) await (p = pending); await push(); return n === turn; }          // before every new search. Otherwise a late answer to the old one could give up the new duel. Says if the screen that asked is still there
   const until = n => g.setStop(() => { if (turn === n) turn++; });          // when this window closes, an answer that is still on its way counts for nothing
   function lobby(team) {
@@ -266,7 +266,7 @@ SUP.makeOnline = g => {
 
   /* ---------- the duel itself. Both sides ask the server what happened, and the fights are drawn by duel.js ---------- */
   async function begin(duel, team) {
-    const n = ++turn; until(n); let view; for (let i = 0; !view; i++) { try { view = await call('duel', { duel }); } catch (e) { if (n !== turn) { giveUp(duel); return; } if (i > 4 || !['net', 'broken', 'busy', 'slow'].includes(e.code)) { g.setStop(null); fail(e); return; } await wait(700 + 500 * i); } }
+    const n = ++turn; until(n); let view; for (let i = 0; !view; i++) { try { view = await track(call('duel', { duel })); } catch (e) { if (n !== turn) { giveUp(duel); return; } if (i > 4 || !['net', 'broken', 'busy', 'slow'].includes(e.code)) { g.setStop(null); fail(e); return; } await wait(700 + 500 * i); } }
     if (n !== turn || !dlg.open) { giveUp(duel); return; }
     let over = view.over, kick = null; const net = { duel, view, name: view.name, pid: view.pid, lv: view.lv, onView: null, onLost: null, onBack: null, play: (card, cheer) => { choice = { card, cheer, round: net.view.rounds.length }; if (kick) kick(); } }; let choice = null;
     g.setStop(null); g.netDuel(net, team, () => { if (turn === n) turn++; if (!over) giveUp(duel); });
