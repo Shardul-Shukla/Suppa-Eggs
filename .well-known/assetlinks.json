@@ -1,1 +1,12 @@
-[]
+[
+  {
+    "relation": ["delegate_permission/common.handle_all_urls"],
+    "target": {
+      "namespace": "android_app",
+      "package_name": "com.takkuandary.suppaeggs",
+      "sha256_cert_fingerprints": [
+        "F1:B6:87:4D:48:81:54:99:CA:3C:D0:1A:7C:87:ED:9B:D0:06:E5:D3:3B:95:B4:47:89:7E:7A:28:E1:03:03:D9"
+      ]
+    }
+  }
+]
