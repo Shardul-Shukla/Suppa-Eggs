@@ -65,6 +65,7 @@ function run(host, o) {
   if (N) {
     clock = setInterval(() => { const e = $('.du-rounds .now span'); if (e && F.hidden) e.textContent = N.view.chosen || busy ? 'Chosen' : Math.max(0, Math.ceil((dueAt - performance.now()) / 1000)) + ' s'; }, 250); due();
     N.onView = () => { if (F.hidden && !follow()) { due(); has(); } }; N.onLost = () => { if (!ended) { ended = true; o.lost(); } };
+    N.onBack = () => { if (ended || !F.hidden) return; const was = dueAt; M.forEach(e => e.classList.remove('up')); start(); if (!busy) { dueAt = was; say.lastChild.textContent = 'That card did not count. Please tap a card again.'; } };
   }
   function start() {                                                     // the visitor has made up their mind before the player can choose
     if (N) { F.hidden = true; F.innerHTML = ''; if (follow()) return; due(); }

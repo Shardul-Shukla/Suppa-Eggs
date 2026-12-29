@@ -4,7 +4,7 @@
    d: the game of one player. q in it is luck that is already decided: the next nest eggs, who is in the next eggs of each rarity, the next chests, and the next tickets for the daily wheel. For a player with an ID only the server adds to it. */
 (() => { 'use strict';
 const CFG = SUP.config, CHARS = SUP.chars, IDS = CHARS.map(c => c.id), CH = Object.fromEntries(CHARS.map(c => [c.id, c])), PALS = SUP.friends, PIECE = Object.fromEntries(SUP.outfits.map(p => [p.id, p])), GUESTS = SUP.guests, RAR = Object.keys(CFG.nestOdds), PL = CFG.player, XPS = PL.xp;
-const HOUR = 3600e3, DAY = 864e5, WARM = CFG.nestHours * HOUR, TILL = CFG.tillHours * HOUR, PLACES = 5, QUICK = 4000, QUICK_DUEL = 1500, NETS = 20, GAMES = ['beat', 'order', 'quiz', 'pairs', 'pattern'], ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
+const HOUR = 3600e3, DAY = 864e5, WARM = CFG.nestHours * HOUR, TILL = CFG.tillHours * HOUR, PLACES = 5, QUICK = 2000, QUICK_DUEL = 1500, NETS = 20, GAMES = ['beat', 'order', 'quiz', 'pairs', 'pattern'], ABC = '23456789ABCDEFGHJKLMNPQRSTUVWXYZ';
 const AHEAD = { common: 12, uncommon: 8, rare: 8, epic: 4, legendary: 3, mythic: 3, special: 2 }, NESTS = 9, CHESTS = 12, SPINS = 3, TICKETS = 100000;
 
 /* ---------- days: they change at midnight where the player lives. A day that was used once never comes back, so turning the clock gives nothing ---------- */

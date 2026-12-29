@@ -46,29 +46,32 @@ SUP.makeWheel = g => {
     AU.unlock(); if (!open()) return; if (back) dlg.close(); if (dlg.open) return;
     openDlg('Daily wheel', '<div class="panel-head"><h3>Daily wheel</h3><button class="btn quiet" type="button" id="dClose">' + (back ? 'Back' : 'Close') + '</button></div><div class="wh-top"><div class="wh" id="wh" role="img" aria-label="A wheel with ' + S.length + ' prizes"><div class="wh-clip"><div class="wh-disc">' + disc() + stars() + '</div></div>' + RIM + HUB + PIN + '<div class="wh-win" id="whWin" hidden></div></div><div class="wh-side"><p class="wh-say" id="whSay" role="status"></p><div class="dlg-foot wh-foot" id="whFoot"></div></div></div>'
       + '<ul class="wh-odds" aria-label="What you can win">' + byChance.map(s => '<li><i style="background:' + tint(s.p) + '">' + pic(s.p) + '</i><span>' + title(s) + '</span><b>' + pct(s.w) + '</b></li>').join('') + '</ul><p class="sub">Each slice is exactly as big as its chance.' + (GS ? ' The golden chest always holds an egg above Rare: ' + GS.gold.map(p => name(p.egg) + ' ' + pct(p.w)).join(', ') + '.' : '') + '</p>');
-    const v = view = { mode: '', rot: START, raf: 0, el: dlgB.querySelector('#wh'), disc: dlgB.querySelector('.wh-disc'), pin: dlgB.querySelector('.wh-pin'), prize: null, told: false, late: false, news: null, leave: () => { dlg.close(); if (back) back(); } }; pose(v); show(mood()); dlg.scrollTop = 0;
+    const v = view = { mode: '', rot: START, raf: 0, el: dlgB.querySelector('#wh'), disc: dlgB.querySelector('.wh-disc'), pin: dlgB.querySelector('.wh-pin'), prize: null, told: false, late: false, deaf: false, news: null, known: 0, leave: () => { dlg.close(); if (back) back(); } }; pose(v); show(mood()); dlg.scrollTop = 0;
     onDlg('#dClose', v.leave); v.el.addEventListener('click', () => { if (v.mode === 'ready') spin(); else if (v.mode === 'chest') unlock(); });
     g.onClose(() => { if (view === v) view = null; cancelAnimationFrame(v.raf); if (v.prize && !v.told) { g.after(); g.toast((v.prize.gold ? 'Golden chest: ' : 'You won ') + what(v.prize) + '!'); } paint(true); });          // closed while it was still turning: the prize was saved before it slowed down
-    if (v.mode !== 'wait') { v.news = g.news(); if (v.news) v.news.then(() => { v.news = null; }); }          // did another device of this player turn it already?
+    if (v.mode !== 'wait') listen(v);
+  }
+  function listen(v) {                                   // did another device of this player turn it already? Then the prize would not be the one the server gives. news: the question that is on its way, known: when the last one was answered. Without an ID there is nobody to ask
+    const p = v.news = g.news(); v.known = p ? 0 : Infinity; if (p) p.then(ok => { if (v.news === p) { v.news = null; v.known = ok ? Date.now() : 0; } });
   }
   const pose = v => { v.disc.style.transform = 'rotate(' + v.rot.toFixed(3) + 'deg)'; };
   function show(m) {                                     // what stands under the wheel
     const v = view, say = dlgB.querySelector('#whSay'), foot = dlgB.querySelector('#whFoot'), p = v.prize, btn = (id, t, main) => '<button class="btn' + (main ? ' primary' : '') + '" type="button" id="' + id + '">' + t + '</button>'; v.mode = v.el.dataset.mode = m;
     say.setAttribute('aria-live', m === 'wait' ? 'off' : 'polite');          // or a screen reader would read out every second
-    say.innerHTML = '<span>' + (m === 'ready' ? 'One free spin every ' + W.hours + ' hours.<br>Every spin wins!' : m === 'wait' ? wait() : m === 'net' ? NETTXT : m === 'turn' ? 'Round and round it goes…' : m === 'chest' ? '<b>The golden chest!</b><br>There is an egg above Rare inside.'
+    say.innerHTML = '<span>' + (m === 'ready' ? (v.deaf ? NETTXT : 'One free spin every ' + W.hours + ' hours.<br>Every spin wins!') : m === 'wait' ? wait() : m === 'net' ? NETTXT : m === 'turn' ? 'Round and round it goes…' : m === 'chest' ? '<b>The golden chest!</b><br>There is an egg above Rare inside.'
       : (p.egg ? '<b>' + what(p) + '!</b> ' + (p.egg === 'special' ? 'Takku or Ary is inside. It' : 'It') + ' waits in your bag.' : '<b>' + what(p) + '</b> for ' + (p.crumbs ? 'your album.' : 'you!')) + '<br>Your next free spin comes in ' + W.hours + ' hours.') + '</span>';
-    foot.innerHTML = m === 'ready' ? btn('whGo', 'Spin the wheel', 1) : m === 'turn' ? '<button class="btn" type="button" disabled>Good luck!</button>' : m === 'chest' ? btn('whOpen', 'Open the golden chest', 1) : m === 'won' && p.egg && g.canOpen(p.egg) ? btn('whEgg', 'Open the egg now', 1) + btn('whBye', 'Later') : m === 'won' ? btn('whBye', 'Nice', 1) : btn('whBye', 'See you then');
+    foot.innerHTML = m === 'ready' ? btn('whGo', v.deaf ? 'Try again' : 'Spin the wheel', 1) : m === 'turn' ? '<button class="btn" type="button" disabled>Good luck!</button>' : m === 'chest' ? btn('whOpen', 'Open the golden chest', 1) : m === 'won' && p.egg && g.canOpen(p.egg) ? btn('whEgg', 'Open the egg now', 1) + btn('whBye', 'Later') : m === 'won' ? btn('whBye', 'Nice', 1) : btn('whBye', 'See you then');
     onDlg('#whGo', spin); onDlg('#whOpen', unlock); onDlg('#whBye', v.leave); onDlg('#whEgg', () => { dlg.close(); g.openEgg(p.egg); }); const f = foot.querySelector('.primary') || foot.querySelector('button:not([disabled])'); if (f) f.focus({ preventScroll: true });
   }
 
   /* ---------- turning ---------- */
   function spin() {                                      // it starts at once and keeps going until it is known what the ticket says, then it slows down and stops there
-    const v = view; if (!v || v.mode !== 'ready') return; AU.unlock(); AU.whoosh(true); show('turn'); let r = null, end = null, t0 = 0, was = 0, speed = 0, peg = Math.floor(v.rot / PEG), heard = 0, kick = 0; const from = v.rot, done = ms => setTimeout(() => { if (here(v)) stopped(v); }, ms);
+    const v = view; if (!v || v.mode !== 'ready') return; if (!v.news && Date.now() - v.known > 60000) listen(v); v.deaf = false; AU.unlock(); AU.whoosh(true); show('turn'); let r = null, end = null, t0 = 0, was = 0, speed = 0, peg = Math.floor(v.rot / PEG), heard = 0, kick = 0; const from = v.rot, done = ms => setTimeout(() => { if (here(v)) stopped(v); }, ms);
     const goal = () => {                                 // how far it turns from here. Without a prize it goes back to how it stood, so it never points at something nobody gets
       let to = START; if (r.ok) { const s = S.find(q => r.at < q.from + q.w), a = deg(s.from), b = deg(s.from + s.w), edge = Math.min(2, (b - a) * 0.16); to = -Math.max(a + edge, Math.min(b - edge, deg(r.at))); }          // edge: a hair away from the line, so everybody sees which slice it is
       const least = v.rot + 360 * (r.ok ? TURNS : 1); return least + ((to - least) % 360 + 360) % 360;
     };
-    (v.news ? Promise.race([v.news, new Promise(f => setTimeout(f, 2500))]) : Promise.resolve()).then(() => { if (!here(v)) return; r = g.act({ a: 'spin' }); if (r.ok) v.prize = r.prize; paint(true); if (RM) { v.rot = goal(); pose(v); done(700); } }); if (RM) return;
+    (v.news || Promise.resolve(true)).then(ok => { if (!here(v)) return; v.deaf = !ok; r = ok ? g.act({ a: 'spin' }) : { ok: false }; if (r.ok) v.prize = r.prize; paint(true); if (RM) { v.rot = goal(); pose(v); done(700); } }); if (RM) return;
     const step = now => {
       if (!here(v)) return; if (!t0) t0 = was = now; const t = now - t0, dt = Math.min(50, now - was);
       if (t < LEAN) v.rot = from - 9 * (1 - Math.pow(1 - t / LEAN, 2));
