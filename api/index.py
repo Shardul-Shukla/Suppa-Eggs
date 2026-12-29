@@ -1061,12 +1061,12 @@ def op_enter(b, ip):
         if not u: raise no
         if not pw: raise Oops('nopass', 'This ID has no password yet. Choose one on the device where you are logged in.', 409)
         if not right(pw, v): raise no
-    no_ban(u); secret = code(16)
+    no_ban(u); secret, save = code(16), kept(p, load(save), b)          # kept: before anything is written about this login. When it is busy, the phone asks again by itself
     with alone(p, 8):          # the game on another phone may be saving right now
         raw, pw2 = db(['MGET', 'u:' + p, 'b:' + p])[0]; u = load(raw)
         if not u or pw2 != pw: raise no          # deleted, or got a new password, in this very moment
         u['in'] = [digest(secret)[:32], *u.get('in', [])][:CODES]; db(['SET', 'u:' + p, dump(u)], poke(p, 'S'), listed(u['name'], p), ['SADD', 'A:ids', p])          # the lists: only in case the line broke while this ID was made, see op_create
-    u['id'] = p; return dict(hello(u, kept(p, load(save), b), b, *more), secret=secret)
+    u['id'] = p; return dict(hello(u, save, b, *more), secret=secret)
 
 
 def op_password(b, ip):
