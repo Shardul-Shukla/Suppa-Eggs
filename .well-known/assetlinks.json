@@ -5,7 +5,10 @@
       "namespace": "android_app",
       "package_name": "com.takkuandary.suppaeggs",
       "sha256_cert_fingerprints": [
-        "F1:B6:87:4D:48:81:54:99:CA:3C:D0:1A:7C:87:ED:9B:D0:06:E5:D3:3B:95:B4:47:89:7E:7A:28:E1:03:03:D9"
+        "F1:B6:87:4D:48:81:54:99:CA:3C:D0:1A:7C:87:ED:9B:D0:06:E5:D3:3B:95:B4:47:89:7E:7A:28:E1:03:03:D9",
+        "AD:63:CE:ED:6B:21:61:CB:91:CA:B8:70:B9:E5:55:A1:CF:1A:10:7F:2C:6E:9E:75:AE:96:03:49:D3:74:F3:1A",
+        "35:09:55:A0:34:66:69:3A:74:00:DF:0F:A9:BA:8D:B5:A2:E1:4E:22:B6:B1:F8:CE:3E:F7:14:6D:2D:DA:DB:F0",
+        "A0:D8:C7:6E:96:2B:1C:7E:D1:5D:8B:59:FF:69:46:0D:DB:4C:6B:40:59:F8:38:05:0F:A0:5A:4D:66:70:17:B0"
       ]
     }
   }
