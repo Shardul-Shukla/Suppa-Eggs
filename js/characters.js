@@ -40,8 +40,8 @@ SUP.chars = [
   c('kitsuro', 'Kitsuro', 'mythic', F, 218, 152, 88, 124, 'Nine Lanterns', 'Each tail lights a different flame.', 'Tells nine stories, and one of them is true.'),
   c('tidarion', 'Tidarion', 'mythic', F, 250, 146, 112, 76, 'Deep Crown', 'The whole ocean stands up.', 'Every river is a road that leads to it.'),
 
-  c('takku', 'Takku', 'special', 'One of a kind', 320, 200, 140, 120, 'Takku Tumble', 'Rolls across the field. Nothing stays standing.', 'One half of the rarest pair in SupEggs.'),
-  c('ary', 'Ary', 'special', 'One of a kind', 310, 190, 150, 130, 'Ary Aurora', 'Paints the sky and heals the whole team.', 'One half of the rarest pair in SupEggs.')
+  c('takku', 'Takku', 'special', 'One of a kind', 320, 200, 140, 120, 'Takku Tumble', 'Rolls across the field. Nothing stays standing.', 'One half of the rarest pair in SuppaEggs.'),
+  c('ary', 'Ary', 'special', 'One of a kind', 310, 190, 150, 130, 'Ary Aurora', 'Paints the sky and heals the whole team.', 'One half of the rarest pair in SuppaEggs.')
 ];
 
 /* Best friends: they earn more while both are working in the café. hint: what each one says before the player has found the pair (no names),

@@ -1,4 +1,4 @@
-"""SupEggs server: player IDs, friends, online saves and the referee for online duels.
+"""SuppaEggs server: player IDs, friends, online saves and the referee for online duels.
 One address, POST /api, with {"op": "..."} and JSON back. It only uses Python's own library.
 Everything is kept in a Redis database (Upstash through Vercel). Without one it answers "off", and the game simply plays offline.
 No emails or real names: a player logs in with a name nobody else has and a password, of which only a slow, salted hash is kept.
@@ -49,7 +49,8 @@ CARDS = {
     'aurelia': ('mythic', 232, 148, 96, 110), 'nyxarion': ('mythic', 246, 160, 104, 84), 'seraphine': ('mythic', 224, 142, 98, 112), 'kitsuro': ('mythic', 218, 152, 88, 124), 'tidarion': ('mythic', 250, 146, 112, 76),
     'takku': ('special', 320, 200, 140, 120), 'ary': ('special', 310, 190, 150, 130)}
 PALS = {'biscuits': ('baku', 'nibbin'), 'puddles': ('mossle', 'kiri'), 'maps': ('jory', 'orla'), 'cafe': ('takku', 'ary')}
-BAD_NAMES = ('fuck', 'shit', 'bitch', 'cunt', 'nigg', 'fagg', 'rape', 'porn', 'nazi', 'hitler', 'penis', 'vagina', 'chutiy', 'madarch', 'bhenchod', 'behench', 'bhosd', 'gaand', 'randi', 'admin', 'supeggs')
+OURS = 'admin', 'supeggs', 'suppaeggs'          # nobody can be called like this, but it may stand in a chat
+BAD_NAMES = ('fuck', 'shit', 'bitch', 'cunt', 'nigg', 'fagg', 'rape', 'porn', 'nazi', 'hitler', 'penis', 'vagina', 'chutiy', 'madarch', 'bhenchod', 'behench', 'bhosd', 'gaand', 'randi', *OURS)
 
 
 class Oops(Exception):
@@ -1006,7 +1007,7 @@ def wipe(p, u, *more):
 
 
 # ---------- passwords ----------
-WEAK = ('password', 'passw0rd', 'iloveyou', 'qwertyui', 'qwerty', 'asdfghjk', '12345678', '87654321', 'abcdefgh', 'abcd1234', '11223344', 'supeggs')
+WEAK = ('password', 'passw0rd', 'iloveyou', 'qwertyui', 'qwerty', 'asdfghjk', '12345678', '87654321', 'abcdefgh', 'abcd1234', '11223344', 'supeggs', 'suppaeggs')
 
 
 def clean_pass(v, name):
@@ -1435,7 +1436,7 @@ def op_call(b, ip):
 
 
 # ---------- who is online, chat, and invitations to duel ----------
-CHAT_BAD = tuple(w for w in BAD_NAMES if w not in ('admin', 'supeggs'))
+CHAT_BAD = tuple(w for w in BAD_NAMES if w not in OURS)
 CHAT_NO = re.compile(r'https?:|www\.|\b[\w-]+\.(?:com|net|org|io|gg|xyz|app|ly)\b|\b[\w-]+\.(?:in|me|co|be)/|\S+@\S+\.\w|(?:\d[\s().+-]*){8,}', re.I)
 
 
@@ -2027,7 +2028,7 @@ class handler(BaseHTTPRequestHandler):
         except OSError: return None
         finally: self.connection.settimeout(None)
 
-    def do_GET(self): self.reply(200, {'ok': True, 'name': 'SupEggs'})
+    def do_GET(self): self.reply(200, {'ok': True, 'name': 'SuppaEggs'})
 
     def reply(self, status, body):
         out = dump(body).encode('utf-8', 'replace'); self.send_response(status)

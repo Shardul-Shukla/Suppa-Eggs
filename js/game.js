@@ -559,7 +559,7 @@ function cardFront(c) {
   bar('Attack Power', c.atk, 220, 60, 520, 240, true, '#FF5A4E'); bar('Defense', c.def, 160, 60, 244, 326, false, '#16A394'); bar('Speed', c.spd, 140, 336, 244, 326, false, '#FFC93C');
   rr(x, 60, 372, 520, 100, 22); x.fillStyle = sp ? '#2E3478' : R.hex + '66'; x.fill(); x.lineWidth = 4; x.strokeStyle = INKC; x.stroke();
   x.textAlign = 'left'; x.fillStyle = txt; x.font = '34px ' + FD; x.fillText(c.move, 82, 415); fitText(x, c.mt, 480, 22, 14, p => '600 ' + p + 'px ' + FB); x.fillStyle = mut; x.fillText(c.mt, 82, 452);
-  x.fillStyle = mut; x.font = '800 22px ' + FB; x.fillText('SupEggs   No. ' + String(c.no).padStart(3, '0') + (lvOf(c.id) > 1 ? '   Level ' + lvOf(c.id) : ''), 60, 836);
+  x.fillStyle = mut; x.font = '800 22px ' + FB; x.fillText('SuppaEggs   No. ' + String(c.no).padStart(3, '0') + (lvOf(c.id) > 1 ? '   Level ' + lvOf(c.id) : ''), 60, 836);
   x.lineWidth = 3; x.strokeStyle = INKC; for (let i = 0; i < CFG.duel.cost[c.r]; i++) star(x, 578 - i * 30, 826, 13, '#FFC93C');
   return cv;
 }
@@ -569,7 +569,7 @@ function cardBack(c) {
   x.save(); rr(x, 34, 34, 572, 828, 34); x.clip(); x.fillStyle = FOILS[c.r].a; x.fillRect(0, 0, 640, 896); x.fillStyle = FOILS[c.r].b;
   for (let i = -10; i < 30; i += 2) { x.beginPath(); x.moveTo(i * 60, 0); x.lineTo(i * 60 + 60, 0); x.lineTo(i * 60 + 60 - 700, 896); x.lineTo(i * 60 - 700, 896); x.closePath(); x.fill(); } x.restore();
   rr(x, 34, 34, 572, 828, 34); x.lineWidth = 6; x.strokeStyle = INKC; x.stroke(); eggEmblem(x, 320, 330, 6.5, R.hex, '#FFC93C');
-  x.textAlign = 'center'; x.font = '88px ' + FD; x.lineWidth = 14; x.strokeStyle = INKC; x.lineJoin = 'round'; x.strokeText('SupEggs', 320, 560); x.fillStyle = '#fff'; x.fillText('SupEggs', 320, 560); return cv;
+  x.textAlign = 'center'; x.font = '88px ' + FD; x.lineWidth = 14; x.strokeStyle = INKC; x.lineJoin = 'round'; x.strokeText('SuppaEggs', 320, 560); x.fillStyle = '#fff'; x.fillText('SuppaEggs', 320, 560); return cv;
 }
 function buildCard(c) {
   const g = new T.Group(), H = 4.0, Wd = H * 640 / 896, ft = new T.CanvasTexture(cardFront(c)), bt = new T.CanvasTexture(cardBack(c)); ft.anisotropy = bt.anisotropy = 4;
@@ -1478,13 +1478,13 @@ function sharePic(c) {
   x.drawImage(snap(c, 820), 130, 250, 820, 820); x.textAlign = 'center'; x.lineJoin = 'round'; x.strokeStyle = INKC;
   fitText(x, c.name, 900, 170, 60, p => p + 'px ' + FD); x.lineWidth = 26; x.strokeText(c.name, 540, 210); x.fillStyle = '#fff'; x.fillText(c.name, 540, 210);
   rr(x, 110, 1070, 860, 200, 44); x.fillStyle = sp ? INKC : '#fff'; x.fill(); x.lineWidth = 10; x.strokeStyle = sp ? '#FFC93C' : INKC; x.stroke();
-  x.fillStyle = sp ? '#FFC93C' : INKC; x.font = '58px ' + FD; x.fillText(R.name + ' find in SupEggs', 540, 1158); x.font = '800 36px ' + FB; x.fillText(CFG.siteUrl.replace('https://', ''), 540, 1222); return cv;
+  x.fillStyle = sp ? '#FFC93C' : INKC; x.font = '58px ' + FD; x.fillText(R.name + ' find in SuppaEggs', 540, 1158); x.font = '800 36px ' + FB; x.fillText(CFG.siteUrl.replace('https://', ''), 540, 1222); return cv;
 }
 async function shareChar() {
   const c = S.ch; if (S.st !== 'reveal' || !c) return; const b = $('#shareBtn'); b.disabled = true;
   try {
-    const blob = await new Promise(r => sharePic(c).toBlob(r, 'image/png')), file = new File([blob], 'supeggs-' + c.id + '.png', { type: 'image/png' });
-    const data = { files: [file], text: 'I found ' + c.name + ' in SupEggs! ' + CFG.siteUrl };
+    const blob = await new Promise(r => sharePic(c).toBlob(r, 'image/png')), file = new File([blob], 'suppaeggs-' + c.id + '.png', { type: 'image/png' });
+    const data = { files: [file], text: 'I found ' + c.name + ' in SuppaEggs! ' + CFG.siteUrl };
     if (navigator.canShare && navigator.canShare(data)) await navigator.share(data);
     else { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); toast('Picture saved. Send it to a friend'); }
   } catch (e) { if (!e || e.name !== 'AbortError') toast('Sharing did not work on this device'); } finally { b.disabled = false; }
@@ -1550,7 +1550,7 @@ function installHelp() {
   // on an iPhone the game on the home screen keeps its own save, apart from the one in the browser. The ID carries it over
   const move = !IOS ? '' : m ? '<p>The new icon starts empty. Open it, choose <b>I already have an ID</b> and log in as <b>' + NET.esc(m.name) + '</b> with your password. Then your game is back.</p>' + (m.pass === true ? '' : '<button class="btn" type="button" id="inPass">First choose a password</button>')
     : had ? '<p>The new icon starts with a new game. Create your ID there, then you can play it on any phone.</p>' : '';
-  openDlg('Install SupEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SupEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
+  openDlg('Install SuppaEggs', '<div class="win"><div class="on-egg">' + eggSvg('plain') + '</div><h3>Put SuppaEggs on your phone</h3>' + move + '<ol class="in-steps">' + (IOS
     ? '<li>Tap the <b>Share</b> button of your browser, the square with an arrow. If you cannot see it, tap the three dots first.</li><li>Choose <b>Add to Home Screen</b>.</li><li>Tap <b>Add</b>.</li>'
     : '<li>Open the menu of your browser, often three dots.</li><li>Choose <b>Install app</b> or <b>Add to Home screen</b>.</li>') + '</ol><p>Opened from another app and cannot find it? Open ' + location.host + ' in ' + (IOS ? 'Safari' : 'Chrome') + ' first.</p><button class="btn primary" type="button" id="dClose">Close</button></div>');
   onDlg('#dClose', () => dlg.close()); onDlg('#inPass', () => NET.askPass(installHelp));

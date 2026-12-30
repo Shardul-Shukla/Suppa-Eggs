@@ -1,4 +1,4 @@
-/* SupEggs: notifications on the phone, also when the game is closed.
+/* SuppaEggs: notifications on the phone, also when the game is closed.
    The push itself is empty. It wakes sw.js, and sw.js asks our own server what to show, with a pass that is good for nothing else.
    So the push services of Google, Apple and Mozilla never see a name or a message. */
 (() => {
