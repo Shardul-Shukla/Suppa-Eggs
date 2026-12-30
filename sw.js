@@ -1,5 +1,5 @@
 /* Offline support: always try the network first so updates arrive at once, fall back to the saved copy when offline, or when the website has trouble. */
-const CACHE = 'supeggs-v46', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
+const CACHE = 'supeggs-v47', BELL = 'supeggs-bell';          // BELL holds the pass for notifications, see js/bell.js
 const FILES = ['./', 'index.html', 'privacy.html', 'manifest.webmanifest', 'css/style.css', 'js/home.js', 'js/config.js', 'js/characters.js', 'js/outfits.js', 'js/rules.js', 'js/cafe.js', 'js/duel.js', 'js/wheel.js', 'js/voice.js', 'js/friends.js', 'js/bell.js', 'js/online.js', 'js/minigames.js', 'js/game.js', 'vendor/three.min.js',
   'fonts/lilita-one.woff2', 'fonts/nunito.woff2', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/maskable-512.png'];
 const saved = q => caches.match(q, { ignoreSearch: true });
@@ -19,7 +19,7 @@ async function rang() {
   const tabs = (await self.clients.matchAll({ type: 'window', includeUncontrolled: true })).filter(t => isGame(t) && t.visibilityState === 'visible'); tabs.forEach(t => t.postMessage('news'));
   const sub = await self.registration.pushManager.getSubscription().catch(() => null); if (tabs.length && !(sub && sub.endpoint.includes('.push.apple.com/'))) return;          // the open game shows it by itself
   let n = {}; try { const p = await pass(), r = p && await (await fetch('/api', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(Object.assign({ op: 'bell' }, p)) })).json(), q = await pass(); if (p && q && q.id === p.id) n = r; } catch (_) {}          // q: somebody may have logged out in the meantime. Then this phone does not show the name of a friend any more
-  const known = n.ok && SAYS[n.kind]; await self.registration.showNotification(known ? n.name : 'SupEggs', { body: known || 'Something new is waiting for you.', tag: 'supeggs-' + (known ? n.kind + n.from : 'news'), data: known ? n.kind : '', renotify: n.kind === 'duel' || n.kind === 'call', icon: 'icons/icon-192.png', badge: 'icons/badge.png' });          // badge: Android paints everything in this picture white, so it is only the shape of an egg
+  const known = n.ok && SAYS[n.kind]; await self.registration.showNotification(known ? n.name : 'SuppaEggs', { body: known || 'Something new is waiting for you.', tag: 'supeggs-' + (known ? n.kind + n.from : 'news'), data: known ? n.kind : '', renotify: n.kind === 'duel' || n.kind === 'call', icon: 'icons/icon-192.png', badge: 'icons/badge.png' });          // badge: Android paints everything in this picture white, so it is only the shape of an egg
 }
 self.addEventListener('push', e => e.waitUntil(rang()));
 self.addEventListener('notificationclick', e => { e.notification.close(); if (e.notification.data === 'report') { e.waitUntil(self.clients.openWindow('/admin/')); return; } e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(ts => { const t = ts.find(isGame); if (!t) return self.clients.openWindow('./#friends'); t.postMessage('open'); return t.focus(); })); });
